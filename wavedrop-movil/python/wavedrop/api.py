@@ -391,9 +391,9 @@ def historial(d: dict) -> dict:
 
 def inicio(d: dict) -> dict:
     db = _db()
-    guardadas = explorar.recomendaciones_guardadas()
-    if guardadas is None:
-        recomendaciones({})
+    guardadas, viejas = explorar.recomendaciones_guardadas()
+    if viejas:
+        recomendaciones({})  # mientras, se enseñan las de antes; las nuevas llegan con el evento "recomendaciones"
     return {
         "recientes": _historial(12, sin_repetir=True),  # también lo que escuchaste en línea
         "mas_escuchadas": [_local(c) for c, _n in db.mas_escuchadas(12)],
@@ -438,17 +438,19 @@ def _seccion_yt(s: dict) -> dict:
 
 
 def inicio_en_linea(d: dict) -> dict:
-    """Lo general de YouTube Music para Inicio: sus secciones y los estados de ánimo (para los chips de arriba)."""
+    """Lo general de YouTube Music para Inicio: sus secciones y los estados de ánimo (para los chips de arriba).
+    Sin `forzar` da lo guardado aunque sea viejo, con `viejo`: la interfaz lo enseña y lo vuelve a pedir con `forzar`."""
     forzar = bool(d.get("forzar"))
     res: dict = {"secciones": [], "estados": []}
     try:
-        res["secciones"] = [_seccion_yt(s) for s in explorar.inicio_yt(forzar)]
+        res["secciones"] = [_seccion_yt(s) for s in explorar.inicio_yt(forzar, viejo_sirve=not forzar)]
     except Exception as e:
         res["error"] = str(e)
     try:
-        res["estados"] = explorar.estados(forzar)
+        res["estados"] = explorar.estados(forzar, viejo_sirve=not forzar)
     except Exception:
         pass
+    res["viejo"] = not forzar and (explorar.es_viejo("inicio") or explorar.es_viejo("estados"))
     return res
 
 

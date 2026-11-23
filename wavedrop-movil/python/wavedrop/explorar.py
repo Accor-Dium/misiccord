@@ -339,27 +339,52 @@ def _cache_recomendaciones() -> Path:
     return biblioteca.ruta_db().parent / "recomendaciones.json"
 
 
-def recomendaciones_guardadas(max_horas: float = 6) -> list[Seccion] | None:
+def recomendaciones_guardadas(max_horas: float = 6) -> tuple[list[Seccion] | None, bool]:
+    """Las últimas recomendaciones y si ya pasaron `max_horas` (toca hacer otras). Las viejas también se dan: Inicio las
+    enseña mientras se arman las nuevas (en el cel eran ~10 s de cuadros vacíos cada vez que la abrías al otro día)."""
     try:
         datos = json.loads(_cache_recomendaciones().read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
-    if time.time() - datos.get("fecha", 0) > max_horas * 3600 or datos.get("idioma", "es") != idioma_actual():
-        return None  # vieja o con los títulos en otro idioma
-    return [Seccion(s["titulo"], [ResultadoCancion(**c) for c in s["canciones"]], s.get("artistas", []))
-            for s in datos.get("secciones", [])]
+        return None, True
+    if datos.get("idioma", "es") != idioma_actual():
+        return None, True  # con los títulos en otro idioma
+    secciones = [Seccion(s["titulo"], [ResultadoCancion(**c) for c in s["canciones"]], s.get("artistas", []))
+                 for s in datos.get("secciones", [])]
+    return secciones, time.time() - datos.get("fecha", 0) > max_horas * 3600
 
 
 def recomendaciones(db: biblioteca.Biblioteca, semillas: int = 3) -> list[Seccion]:
     """Arma las secciones de "Para ti" a partir de lo que más escuchas o descargas."""
+    from concurrent.futures import ThreadPoolExecutor
     vistas: set[str] = set()
     porque: list[Seccion] = []
-    for artista, titulo, motivo in db.semillas(semillas):
-        base = buscar_id(artista, titulo)
-        if base is None:
+    lista = db.semillas(semillas)
+    favorito = db.artista_favorito()
+
+    def radio_de(semilla) -> list[ResultadoCancion] | Exception:
+        try:
+            base = buscar_id(semilla[0], semilla[1])
+            return radio(base.video_id) if base else []
+        except Exception as e:  # una que falle no tumba las demás
+            return e
+
+    def parecidos() -> list[dict]:
+        try:
+            return artistas_parecidos(favorito) if favorito else []
+        except Exception:
+            return []
+
+    # Todo lo de internet a la vez: una tras otra eran ~5 s en la PC y el doble en el cel
+    with ThreadPoolExecutor(max_workers=len(lista) + 1) as pool:
+        artistas = pool.submit(parecidos)
+        radios = list(pool.map(radio_de, lista))
+    if radios and all(isinstance(r, Exception) for r in radios):
+        raise radios[0]  # sin internet: que se entere quien las pidió
+    for (artista, titulo, motivo), canciones in zip(lista, radios):
+        if isinstance(canciones, Exception):
             continue
         nuevas = []
-        for r in radio(base.video_id):
+        for r in canciones:
             clave = biblioteca.clave(r.artista, r.titulo)
             if clave in vistas or db.buscar_existente(r.artista, r.titulo, r.duracion, r.album):
                 continue  # ya la tienes o ya salió en otra sección
@@ -375,14 +400,8 @@ def recomendaciones(db: biblioteca.Biblioteca, semillas: int = 3) -> list[Seccio
         mezcla = [s.canciones[i] for i in range(4) for s in porque if i < len(s.canciones)]
         secciones.append(Seccion(t("Para ti"), mezcla[:12]))
         secciones.extend(porque)
-    favorito = db.artista_favorito()
-    if favorito:
-        try:
-            parecidos = artistas_parecidos(favorito)
-        except Exception:
-            parecidos = []
-        if parecidos:
-            secciones.append(Seccion(t("Artistas parecidos a {nombre}", nombre=favorito), artistas=parecidos))
+    if favorito and artistas.result():
+        secciones.append(Seccion(t("Artistas parecidos a {nombre}", nombre=favorito), artistas=artistas.result()))
 
     try:
         _cache_recomendaciones().write_text(json.dumps(
@@ -395,18 +414,58 @@ def recomendaciones(db: biblioteca.Biblioteca, semillas: int = 3) -> list[Seccio
 
 # ---------- Lo que YouTube Music muestra en su inicio (sin cuenta) ----------
 # Secciones generales (selecciones rápidas, playlists por tema, lanzamientos), estados de ánimo y géneros,
-# y "Explorar". Se guardan un rato en memoria: cambian poco y así Inicio abre al instante.
+# y "Explorar". Se guardan un rato en memoria y en disco: cambian poco y así Inicio abre al instante, también al
+# volver a abrir la app (antes eran ~2 s de internet cada vez, y más en el cel).
 
 _memoria: dict[str, tuple[float, object]] = {}
+_viejos: set[str] = set()  # lo que se dio viejo porque se pidió con viejo_sirve
 
 
-def _guardado(clave: str, horas: float, crear, forzar: bool = False):
+def _a_json(o):
+    if isinstance(o, ResultadoCancion):
+        return {"__cancion__": asdict(o)}
+    raise TypeError(type(o).__name__)
+
+
+def _de_json(d: dict):
+    return ResultadoCancion(**d["__cancion__"]) if "__cancion__" in d else d
+
+
+def _en_disco(clave: str) -> Path:
+    return plataforma.carpeta_cache() / "youtube_music" / (re.sub(r"[^\w-]", "_", clave)[:120] + ".json")
+
+
+def _guardado(clave: str, horas: float, crear, forzar: bool = False, viejo_sirve: bool = False):
+    """Lo de `crear()` guardado `horas` horas. Con viejo_sirve, si lo guardado ya pasó de tiempo se da igual (y se anota
+    en _viejos): quien lo pidió enseña eso y vuelve a pedirlo con forzar por detrás."""
     clave = f"{idioma_actual()}:{clave}"
-    if not forzar and clave in _memoria and time.time() - _memoria[clave][0] < horas * 3600:
-        return _memoria[clave][1]
+    if not forzar and clave not in _memoria:
+        try:
+            d = json.loads(_en_disco(clave).read_text(encoding="utf-8"), object_hook=_de_json)
+            _memoria[clave] = (d["fecha"], d["valor"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    if not forzar and clave in _memoria:
+        fecha, valor = _memoria[clave]
+        if time.time() - fecha < horas * 3600:
+            return valor
+        if viejo_sirve:
+            _viejos.add(clave)
+            return valor
     valor = crear()
     _memoria[clave] = (time.time(), valor)
+    _viejos.discard(clave)
+    try:
+        archivo = _en_disco(clave)
+        archivo.parent.mkdir(parents=True, exist_ok=True)
+        archivo.write_text(json.dumps({"fecha": time.time(), "valor": valor}, default=_a_json, ensure_ascii=False), encoding="utf-8")
+    except (OSError, TypeError):
+        pass  # sin disco se queda en memoria como antes
     return valor
+
+
+def es_viejo(clave: str) -> bool:
+    return f"{idioma_actual()}:{clave}" in _viejos
 
 
 def _subtitulo(d: dict) -> str:
@@ -446,7 +505,7 @@ def _seccion_yt(titulo: str, elementos: list) -> dict | None:
     return {"titulo": titulo, "canciones": canciones, "tarjetas": tarjetas}
 
 
-def inicio_yt(forzar: bool = False) -> list[dict]:
+def inicio_yt(forzar: bool = False, viejo_sirve: bool = False) -> list[dict]:
     def crear():
         secciones = []
         for s in _yt_idioma().get_home(limit=10):
@@ -454,15 +513,15 @@ def inicio_yt(forzar: bool = False) -> list[dict]:
             if x:
                 secciones.append(x)
         return secciones
-    return _guardado("inicio", 1, crear, forzar)
+    return _guardado("inicio", 1, crear, forzar, viejo_sirve)
 
 
-def estados(forzar: bool = False) -> list[dict]:
+def estados(forzar: bool = False, viejo_sirve: bool = False) -> list[dict]:
     """Estados de ánimo y géneros: [{"grupo", "opciones": [{"titulo", "params"}]}]."""
     def crear():
         return [{"grupo": grupo, "opciones": [{"titulo": o["title"], "params": o["params"]} for o in opciones]}
                 for grupo, opciones in _yt_idioma().get_mood_categories().items()]
-    return _guardado("estados", 24, crear, forzar)
+    return _guardado("estados", 24, crear, forzar, viejo_sirve)
 
 
 def playlists_de_estado(params: str) -> list[dict]:

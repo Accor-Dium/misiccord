@@ -28,7 +28,11 @@
   }
   async function cargarLinea(forzar = false) {
     try {
-      e.linea = await py("inicio_en_linea", { forzar });
+      const r = await py("inicio_en_linea", { forzar });
+      // Sin internet lo nuevo llega vacío: se queda lo que ya se veía
+      if (!(forzar && r.error && e.linea?.secciones?.length)) e.linea = r;
+      // Lo guardado era viejo: ya se ve, y lo nuevo lo reemplaza en cuanto llega
+      if (r.viejo && !forzar) cargarLinea(true);
     } catch {
       e.linea ??= { secciones: [], estados: [] };
     }
@@ -37,7 +41,9 @@
   onMount(() => {
     cargar(); // aunque ya haya datos: lo que escuchaste mientras estabas en otra pestaña
     if (!e.linea) cargarLinea();
-    const quitar = alEvento("recomendaciones", ({ secciones }) => {
+    const quitar = alEvento("recomendaciones", ({ secciones, error }) => {
+      // Las de antes se ven mientras se arman las nuevas; si fallan (sin internet) se quedan
+      if (error && e.datos?.secciones?.length) return;
       e.datos = { ...(e.datos ?? {}), secciones };
     });
     return quitar;
