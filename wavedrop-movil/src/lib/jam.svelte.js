@@ -1,7 +1,7 @@
 // Cliente de jams: la interfaz habla directo con el servidor del anfitrión (HTTP + eventos SSE).
 // El anfitrión usa este mismo cliente contra su propio servidor (127.0.0.1).
 import { py } from "./api.js";
-import { aviso, mostrarHoja } from "./estado.svelte.js";
+import { aviso, descargar, descargas, mostrarHoja } from "./estado.svelte.js";
 import { alternar, gananciaDe, preguntarAlReproducirEnJam, rep } from "./reproductor.svelte.js";
 import { permisoRed } from "./sincronizacion.svelte.js";
 import { t } from "./idioma.svelte.js";
@@ -37,6 +37,36 @@ export const pistaActual = () => {
 };
 
 /** URL absoluta de algo del servidor (audio, portada local) con el código incluido. */
+/**
+ * ¿Se puede guardar esta canción de la cola en tu biblioteca? Las de YouTube Music siempre (se bajan de ahí); los archivos
+ * (del anfitrión o de otro invitado) si el anfitrión lo deja. Al anfitrión no se le ofrecen sus propios archivos.
+ */
+export function sePuedeGuardar(pista) {
+  if (!jam.sala || pista.estado !== "lista") return false;
+  if (pista.video_id) return true;
+  if (!jam.sala.dejar_guardar) return false;
+  return !soyAnfitrion() || !!pista.directa;
+}
+
+/** Guarda en tu biblioteca una canción que alguien puso en el jam: se ve su avance en Descargas. */
+export async function guardarDelJam(pista) {
+  try {
+    if (pista.video_id) {
+      await descargar([{ id: pista.video_id, titulo: pista.titulo, artista: pista.artista, album: pista.album,
+                         duracion: pista.duracion, portada: /^https?:/.test(pista.portada ?? "") ? pista.portada : null }]);
+      return;
+    }
+    const { base, codigo } = jam.conexion;
+    const { trabajo } = await py("jam_guardar", { base, codigo, pid: pista.pid, titulo: pista.titulo, artista: pista.artista,
+                                                  album: pista.album, duracion: pista.duracion, portada: pista.portada });
+    descargas.trabajos[trabajo.id] = trabajo;
+    aviso(trabajo.estado === "existe" ? t("Ya la tienes en tu biblioteca") : t("Guardando “{titulo}”", { titulo: pista.titulo }),
+          trabajo.estado === "existe" ? "info" : "ok");
+  } catch (e) {
+    aviso(e.message, "error");
+  }
+}
+
 export function urlJam(ruta) {
   if (!ruta) return null;
   if (/^https?:\/\//.test(ruta)) return ruta;

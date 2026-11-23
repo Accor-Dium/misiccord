@@ -1386,6 +1386,79 @@ class _Gestor:
         emitir("descarga", {"trabajo": self.trabajos[tid]})
         return self.trabajos[tid]
 
+    def agregar_de_jam(self, d: dict) -> dict:
+        """Una canción que alguien puso en el jam (archivo suyo o del anfitrión): se copia tal cual a tu biblioteca."""
+        tid = uuid.uuid4().hex[:10]
+        portada = d.get("portada") if str(d.get("portada") or "").startswith("http") else None
+        self.trabajos[tid] = {"id": tid, "titulo": d.get("titulo", ""), "artista": d.get("artista", ""),
+                              "portada": portada, "estado": "cola", "pct": 0, "creado": time.time()}
+        existente = _db().buscar_existente(d.get("artista", ""), d.get("titulo", ""), d.get("duracion"), d.get("album", ""))
+        if existente:
+            self._avisar(tid, estado="existe", ruta=str(existente.ruta))
+            return self.trabajos[tid]
+        self._pool().submit(self._copiar_de_jam, tid, d)
+        emitir("descarga", {"trabajo": self.trabajos[tid]})
+        return self.trabajos[tid]
+
+    def _copiar_de_jam(self, tid: str, d: dict):
+        import requests
+        cabeceras = {"X-Codigo": str(d["codigo"])}
+        parcial = None
+        try:
+            r = requests.get(f"{d['base']}/guardar/{d['pid']}", headers=cabeceras, stream=True, timeout=(6, 60))
+            if not r.ok:
+                try:
+                    error = r.json().get("error")
+                except ValueError:
+                    error = None
+                raise RuntimeError(error or f"El jam respondió {r.status_code}")
+            artista, titulo = d.get("artista") or "Desconocido", d.get("titulo") or "Canción"
+            carpeta = plataforma.carpeta_musica()
+            if _ajustes().get("por_artista", True):
+                carpeta = carpeta / descargas.sanitize_filename(biblioteca.artista_principal(artista) or artista)
+            carpeta.mkdir(parents=True, exist_ok=True)
+            parcial = carpeta / f".{tid}.parcial"
+            total = int(r.headers.get("Content-Length") or 0)
+            hecho, ultimo, inicio = 0, 0.0, b""
+            with r, open(parcial, "wb") as f:
+                for bloque in r.iter_content(256 * 1024):
+                    if tid in self.cancelados:
+                        raise descargas.Cancelado()
+                    if len(inicio) < 64:
+                        inicio += bloque[:64]
+                    f.write(bloque)
+                    hecho += len(bloque)
+                    if total and time.monotonic() - ultimo > 0.4:
+                        ultimo = time.monotonic()
+                        self._avisar(tid, estado="descargando", pct=round(hecho * 100 / total, 1))
+            if total and hecho < total:
+                raise RuntimeError("Se cortó la conexión con el jam")
+            nombre = descargas.sanitize_filename(f"{artista} - {titulo}")
+            destino = carpeta / f"{nombre}{_extension_audio(inicio)}"
+            n = 2
+            while destino.exists():
+                destino = carpeta / f"{nombre} ({n}){_extension_audio(inicio)}"
+                n += 1
+            parcial.replace(destino)
+            parcial = None
+            self._avisar(tid, estado="etiquetando", pct=100)
+            _completar_etiquetas_jam(destino, d, cabeceras)
+            _indexar(destino)
+            plataforma.archivo_nuevo(destino)
+            c = _db().cancion_por_ruta(destino)
+            if c:
+                _db().registrar("descarga", destino, c.artista, c.titulo)
+            self._avisar(tid, estado="listo", pct=100, ruta=str(destino), cancion=_local(c) if c else None)
+        except descargas.Cancelado:
+            self._avisar(tid, estado="cancelado")
+        except requests.RequestException:
+            self._avisar(tid, estado="error", error=_t("No se pudo conectar con el jam"))
+        except Exception as e:
+            self._avisar(tid, estado="error", error=str(e) or type(e).__name__)
+        finally:
+            if parcial is not None:
+                parcial.unlink(missing_ok=True)
+
     def _bajar(self, tid: str, entrada: descargas.Entrada, coleccion: str, lugar: tuple[dict, int] | None = None):
         aj = _ajustes()
         formato = descargas.FORMATOS[min(int(aj.get("formato", 2)), len(descargas.FORMATOS) - 1)]
@@ -1438,6 +1511,54 @@ class _Gestor:
 
 
 _gestor = _Gestor()
+
+
+def _extension_audio(inicio: bytes) -> str:
+    """Por lo que dice el archivo y no por el nombre: el jam no manda cómo se llamaba."""
+    if inicio[:4] == b"fLaC":
+        return ".flac"
+    if inicio[:4] == b"OggS":
+        return ".opus" if b"OpusHead" in inicio else ".ogg"
+    if inicio[4:8] == b"ftyp":
+        return ".m4a"
+    if inicio[:4] == b"RIFF":
+        return ".wav"
+    if inicio[:4] == b"\x1aE\xdf\xa3":
+        return ".webm"
+    return ".mp3"  # ID3 o un cuadro MPEG
+
+
+def _completar_etiquetas_jam(ruta: Path, d: dict, cabeceras: dict) -> None:
+    """Las que sonaron como vista previa en el anfitrión vienen sin etiquetas: se les pone lo que dice la cola del jam."""
+    import requests
+    if ruta.suffix.lower() not in etiquetas.EDITABLES:
+        return
+    leidas = biblioteca.leer_archivo(ruta)
+    faltan = {}
+    if leidas["titulo"] == ruta.stem or not leidas["artista"]:
+        faltan.update(titulo=d.get("titulo", ""), artista=d.get("artista", ""))
+    if not leidas["album"] and d.get("album"):
+        faltan["album"] = d["album"]
+    if faltan:
+        try:
+            etiquetas.escribir(ruta, faltan)
+        except Exception:
+            pass
+    if portada_local(ruta) or not d.get("portada"):
+        return
+    url = d["portada"] if str(d["portada"]).startswith("http") else f"{d['base']}{d['portada']}"
+    try:
+        r = requests.get(url, headers=cabeceras, timeout=15)
+        if r.ok and r.content[:3] in (b"\xff\xd8\xff", b"\x89PN"):
+            etiquetas.poner_portada(ruta, r.content)
+    except Exception:
+        pass  # sin carátula se guarda igual
+
+
+def jam_guardar(d: dict) -> dict:
+    """Guardar en tu biblioteca una canción de la cola del jam que es un archivo (del anfitrión o de otro invitado):
+    {base, codigo, pid, titulo, artista, album, duracion, portada}. Las de YouTube Music se bajan con descargar()."""
+    return {"trabajo": _gestor.agregar_de_jam(d)}
 
 
 # ---------- Importar playlists (Spotify, YouTube, Tidal, SoundCloud) ----------
@@ -1863,7 +1984,7 @@ FUNCIONES = {
     "letra_guardar": letra_guardar, "imagen_cd": imagen_cd, "letra_traduccion": letra_traduccion,
     "descargar": descargar, "descargas": descargas_, "cancelar_descarga": cancelar_descarga,
     "limpiar_descargas": limpiar_descargas,
-    "jam_crear": jam_crear, "jam_cerrar": jam_cerrar, "jam_buscar": jam_buscar, "jam_qr": jam_qr,
+    "jam_crear": jam_crear, "jam_cerrar": jam_cerrar, "jam_guardar": jam_guardar, "jam_buscar": jam_buscar, "jam_qr": jam_qr,
     "jam_subir": jam_subir, "jam_mandar": jam_mandar, "jam_dejar": jam_dejar, "jam_internet": jam_internet, "actualizacion_descargar": actualizacion_descargar,
     "poner_idioma": poner_idioma, "inicio_en_linea": inicio_en_linea, "estado_animo": estado_animo,
     "explorar": explorar_, "playlist_yt": playlist_yt, "radio": radio,

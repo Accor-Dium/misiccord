@@ -9,6 +9,7 @@ Cualquier Misiccord (Windows o Android) puede ser anfitrión. Este módulo levan
   GET  /hora                  reloj del anfitrión (para sincronizar la reproducción)
   GET  /audio/<pid>           el audio de una pista (soporta Range para adelantar)
   GET  /portada/<pid>         portada local de una pista
+  GET  /guardar/<pid>         el archivo completo de una pista, para guardarlo en tu biblioteca (si el anfitrión lo deja)
   GET  /biblioteca?q=         canciones del anfitrión para agregar
   GET  /buscar?q=             búsqueda en YouTube Music hecha por el anfitrión
   POST /agregar               {cliente, cancion}
@@ -117,6 +118,7 @@ class Sala:
         self.bloqueados: set[str] = set()
         self.fallos: dict[str, list[float]] = {}  # códigos equivocados por origen (contra adivinar desde internet)
         self.invitados_agregan = True
+        self.dejar_guardar = True  # los demás pueden guardar en su biblioteca las canciones (archivos) de la cola
         self.cola: list[dict] = []
         self.indice = -1
         self.sonando = False
@@ -146,6 +148,7 @@ class Sala:
                 "sonando": self.sonando, "inicio_ms": self.inicio_ms, "posicion": self.posicion(),
                 "servidor_ms": ahora_ms(), "participantes": invitados, "votos": len(self.votos),
                 "votos_necesarios": self.votos_necesarios(), "invitados_agregan": self.invitados_agregan,
+                "dejar_guardar": self.dejar_guardar,
                 "reacciones": self.reacciones[-12:], "version": self.version,
             }
 
@@ -391,6 +394,14 @@ class _Manejador(BaseHTTPRequestHandler):
                     from . import flujo
                     return flujo.servir(self, pista["video_id"], self.headers.get("Range"), self._cors)
                 return self._archivo(pista, "ruta")
+            if ruta.startswith("/guardar/"):
+                # Como /audio, pero solo archivos (lo de YouTube Music se baja de ahí) y con permiso del anfitrión
+                if not sala.dejar_guardar:
+                    return self._json({"error": "El anfitrión no deja guardar las canciones del jam"}, 403)
+                pista = sala.pista(ruta.split("/")[2])
+                if pista and pista.get("remota"):
+                    return self._reenviar(pista, pista["remota"])
+                return self._archivo(pista, "ruta")
             if ruta.startswith("/portada/"):
                 pista = sala.pista(ruta.split("/")[2])
                 if pista and pista.get("portada_remota"):
@@ -568,7 +579,10 @@ class _Manejador(BaseHTTPRequestHandler):
             elif accion == "modo" and d.get("modo") in ("anfitrion", "sincronizado"):
                 sala.modo = d["modo"]
             elif accion == "permisos":
-                sala.invitados_agregan = bool(d.get("invitados_agregan"))
+                if "invitados_agregan" in d:
+                    sala.invitados_agregan = bool(d["invitados_agregan"])
+                if "dejar_guardar" in d:
+                    sala.dejar_guardar = bool(d["dejar_guardar"])
             elif accion == "expulsar":
                 for c in list(sala.participantes):
                     if c.startswith(d.get("cliente_corto", "-")) and c != sala.anfitrion:

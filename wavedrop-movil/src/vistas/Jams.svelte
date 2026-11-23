@@ -8,7 +8,7 @@
   import {
     agregar, agregarPropia, alternarEscuchar, bibliotecaAnfitrion, buscarCercanos, buscarEnAnfitrion, control, crear,
     jam, pistaActual, posicionJam, qrDelJam, reaccionar, salir, soyAnfitrion, unirse, unirseConDatos, urlJam, votar,
-    abrirInternet,
+    abrirInternet, guardarDelJam, sePuedeGuardar,
   } from "../lib/jam.svelte.js";
   import { alEvento } from "../lib/api.js";
   import { aBody } from "../lib/aBody.js";
@@ -467,6 +467,12 @@
                       · {pista.agregada_por}
                     </small>
                   </span>
+                  {#if sePuedeGuardar(pista)}
+                    <!-- ¿Te gustó? Guárdala en tu biblioteca: de YouTube Music o copiando el archivo de quien la puso -->
+                    <button class="redondo" onclick={() => guardarDelJam(pista)} aria-label={t("Guardar en mi biblioteca")} title={t("Guardar en mi biblioteca")}>
+                      <Icono nombre="descargas" tam={18} />
+                    </button>
+                  {/if}
                   {#if anfitrion}
                     {#if i !== s.indice && pista.estado === "lista"}
                       <button class="redondo" onclick={() => control("saltar_a", { indice: i })} aria-label={t("Poner ya")}><Icono nombre="play" relleno tam={18} /></button>
@@ -526,6 +532,11 @@
                     <span>{t("Invitados pueden agregar canciones")}</span>
                     <input type="checkbox" class="interruptor" checked={s.invitados_agregan}
                       onchange={(ev) => control("permisos", { invitados_agregan: ev.target.checked })} />
+                  </label>
+                  <label class="ajuste">
+                    <span>{t("Los demás pueden guardar las canciones de la cola")}</span>
+                    <input type="checkbox" class="interruptor" checked={s.dejar_guardar !== false}
+                      onchange={(ev) => control("permisos", { dejar_guardar: ev.target.checked })} />
                   </label>
                 {/if}
                 {#if s.modo === "sincronizado" || anfitrion}

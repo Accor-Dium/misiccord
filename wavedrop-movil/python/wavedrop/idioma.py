@@ -9,6 +9,7 @@ IDIOMAS = ("es", "en")
 _actual = "es"
 
 _EN = {
+    "No se pudo conectar con el jam": "Couldn't connect to the jam",
     "Sincronizando con {nombre}": "Syncing with {nombre}",
     "Copiando canciones a {nombre}": "Copying songs to {nombre}",
     "Copiando canciones de {nombre}": "Copying songs from {nombre}",
