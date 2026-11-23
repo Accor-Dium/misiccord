@@ -233,6 +233,7 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
   de la cola (`soltarCompartidas` → `jam_dejar`) y al salir del jam; si se va, el anfitrión quita las suyas pendientes (`quitar_directas`)
   y si deja de responder la salta (`fallo_directa`). En Android la tarea de fondo `jam_compartir` evita que se duerma mientras tenga alguna.
   Unirse o crear un jam pide antes el permiso Dispositivos cercanos (`permisoRed`, Android 17).
+- **IPs del anfitrión (`jam.ips_locales`, también la usa Mis dispositivos)**: en Android salen de `NetworkInterface` (Java por Chaquopy, `_ips_android`) sin las interfaces de datos móviles (`_CELULAR`: rmnet, ccmni…). Con el hotspot prendido, "por dónde salgo a internet" (`connect` a 8.8.8.8) da la IP de los datos móviles y `getaddrinfo` no da nada útil: el jam se anunciaba y ponía en el QR una IP que nadie conectado a ese hotspot alcanza (el jam de un invitado sí se veía). La IP de salida va primero solo si es de una de esas redes. Probado con interfaces simuladas, no con un hotspot real.
 - **SSE solo en red local; sondeo largo `/esperar` por internet**: los túneles rápidos de Cloudflare no pasan SSE. El SSE va en HTTP/1.1 chunked a propósito.
 - **Seguridad del jam**: código de 4 dígitos + bloqueo tras 8 intentos fallidos por origen (`CF-Connecting-IP` por el túnel). No quites el límite.
 - **`allow_reuse_address = False` en Windows** (`jam.py`): si no, dos jams comparten puerto y se roban conexiones.

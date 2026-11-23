@@ -46,6 +46,31 @@ def ahora_ms() -> float:
     return time.time() * 1000
 
 
+# Interfaces de la red del celular (datos móviles): nadie de tu Wi-Fi ni de tu hotspot llega a ellas
+_CELULAR = ("rmnet", "ccmni", "pdp", "v4-", "clat", "dummy", "tun", "ppp", "ims", "seth", "rev_rmnet", "r_rmnet")
+
+
+def _ips_android() -> list[str]:
+    """Las IPs de las redes del teléfono (Wi-Fi y hotspot), sin los datos móviles. Con el hotspot prendido, "por dónde
+    salgo a internet" son los datos móviles y getaddrinfo no da nada útil: el jam se anunciaba y daba en el QR una IP
+    que nadie conectado al hotspot alcanza (los demás sí veían el jam de un invitado, porque su salida era el hotspot)."""
+    from java import jclass
+    interfaces = jclass("java.net.NetworkInterface").getNetworkInterfaces()
+    ips = []
+    while interfaces is not None and interfaces.hasMoreElements():
+        nif = interfaces.nextElement()
+        nombre = str(nif.getName() or "")
+        if not nif.isUp() or nif.isLoopback() or nombre.startswith(_CELULAR):
+            continue
+        direcciones = nif.getInetAddresses()
+        while direcciones.hasMoreElements():
+            d = direcciones.nextElement()
+            ip = str(d.getHostAddress())
+            if len(d.getAddress()) == 4 and not ip.startswith(("127.", "169.254.")):
+                ips.append(ip)
+    return ips
+
+
 def ips_locales() -> list[str]:
     """IPs de esta máquina en la red local (la principal primero)."""
     ips = []
@@ -56,6 +81,15 @@ def ips_locales() -> list[str]:
         s.close()
     except OSError:
         pass
+    from . import plataforma
+    if plataforma.es_android():
+        try:
+            redes = _ips_android()
+            if redes:
+                # La de salida va primero solo si es de una de esas redes (Wi-Fi); si son los datos móviles, fuera
+                return [ip for ip in ips if ip in redes] + [ip for ip in redes if ip not in ips]
+        except Exception:
+            pass  # si Java no responde, como antes
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             ip = info[4][0]
