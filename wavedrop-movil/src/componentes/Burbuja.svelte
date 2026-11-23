@@ -250,7 +250,7 @@
 </div>
 
 <style>
-  :global(html), :global(body) { background: transparent !important; overflow: hidden; margin: 0; }
+  :global(html.burbuja), :global(html.burbuja body) { background: transparent !important; overflow: hidden; margin: 0; }
   .lienzo { position: fixed; inset: 0; }
   .burbuja {
     position: absolute; top: 0; left: 0; width: 64px; height: 64px; border-radius: 32px; display: flex; align-items: center;
