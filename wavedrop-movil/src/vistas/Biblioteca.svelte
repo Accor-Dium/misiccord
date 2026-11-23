@@ -23,6 +23,7 @@
   import Icono from "../componentes/Icono.svelte";
   import ListaVirtual from "../componentes/ListaVirtual.svelte";
   import Costilla from "../componentes/Costilla.svelte";
+  import EditarAlbum from "../componentes/EditarAlbum.svelte";
   import Portada from "../componentes/Portada.svelte";
   import Tarjeta from "../componentes/Tarjeta.svelte";
 
@@ -427,6 +428,18 @@
       seBorra: (c) => rutas.has(c.ruta),
       alTerminar: (r) => r && salirSeleccion(),
     });
+  }
+
+  // Crear tu propio álbum con las canciones elegidas: se escribe en sus etiquetas (EditarAlbum en modo nuevo)
+  let albumNuevo = $state(null);
+  function crearAlbum() {
+    albumNuevo = { titulo: "", artista: "", anio: "", portada: null, canciones: b.canciones.filter((c) => elegidas.has(c.db_id)) };
+  }
+  function alCrearAlbum(nuevo) {
+    albumNuevo = null;
+    salirSeleccion();
+    ui.version++;
+    abrir("album", { local: { nombre: nuevo.nombre, artista: nuevo.artista, grupo: nuevo.grupo, anio: nuevo.anio, portada: nuevo.portada } });
   }
 
   function opcionesArtista(a) {
@@ -845,6 +858,10 @@
   </div>
 {/if}
 
+{#if albumNuevo}
+  <EditarAlbum album={albumNuevo} nuevo alCerrar={() => (albumNuevo = null)} alGuardar={alCrearAlbum} />
+{/if}
+
 {#if seleccionando}
   <div class="barra-seleccion" use:aBody>
     <div class="cuenta">
@@ -854,6 +871,7 @@
     <div class="botones">
       {#if elegidas.size && !elegidos.size}
         <button class="redondo" onclick={() => completarDatos(b.canciones.filter((c) => elegidas.has(c.db_id)))} aria-label={t("Completar datos")} title={t("Completar datos")}><Icono nombre="etiqueta" tam={20} /></button>
+        <button class="redondo" onclick={crearAlbum} aria-label={t("Crear álbum")} title={t("Crear álbum con estas canciones")}><Icono nombre="disco" tam={20} /></button>
         <button class="redondo rojo-texto" onclick={eliminarElegidas} aria-label={t("Eliminar")} title={t("Eliminar")}><Icono nombre="basura" tam={20} /></button>
       {/if}
       <button class="pildora cian chica" disabled={!totalElegido || preparando} onclick={compartirElegidas}>

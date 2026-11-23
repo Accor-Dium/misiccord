@@ -268,8 +268,28 @@ class ServicioMedios : MediaBrowserServiceCompat() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Botones de la notificación
+        if (intent?.action == "retomar" && ultimo == null && Medios.eventos == null && !ReproductorAuto.activo) {
+            // Play del widget con la app cerrada (también con el cel bloqueado: abrir la app pediría desbloquearlo).
+            // Suena sin interfaz, como con Android Auto: ReproductorAuto retoma la última sesión. Mientras la lee, una
+            // notificación provisional cumple con startForegroundService (sin ella Android cierra la app a los 5 s).
+            val provisional = WidgetMisiccord.recordada(this)
+                ?: EstadoMedios(getString(R.string.app_name), "", "", null, 0.0, 0.0, sonando = false, enJam = false)
+            val tipo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
+            ServiceCompat.startForeground(this, NOTIFICACION, notificacion(provisional), tipo)
+            enPrimerPlano = true
+            ReproductorAuto.play()
+            // Si no había nada que retomar (o falló), no se queda la notificación colgada
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (ultimo == null && !ReproductorAuto.activo) {
+                    quitar()
+                    stopSelf()
+                }
+            }, 20_000)
+            return START_NOT_STICKY
+        }
+        // Botones de la notificación y del widget
         when (intent?.action) {
+            "retomar" -> Medios.avisar("play") // la app ya estaba viva: un Play normal
             "play" -> Medios.avisar("play")
             "pausa" -> Medios.avisar("pausa")
             "siguiente" -> Medios.avisar("siguiente")

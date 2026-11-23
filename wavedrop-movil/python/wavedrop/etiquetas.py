@@ -15,11 +15,15 @@ from mutagen.mp4 import MP4, MP4Cover
 # El m4a sí guarda compositor (©wrt), pero el modo "fácil" de mutagen no lo trae registrado
 if "composer" not in EasyMP4Tags.Get:
     EasyMP4Tags.RegisterTextKey("composer", "\xa9wrt")
+# Número de catálogo: en mp3 ya existe (TXXX:CATALOGNUMBER); en m4a va como lo escriben Picard y foobar2000
+if "catalognumber" not in EasyMP4Tags.Get:
+    EasyMP4Tags.RegisterFreeformKey("catalognumber", "CATALOGNUMBER")
 
 # Lo que se puede editar: nombre en la interfaz -> etiqueta "fácil" de mutagen (igual en todos los formatos)
 CAMPOS = {
     "titulo": "title", "artista": "artist", "album": "album", "artista_album": "albumartist",
     "anio": "date", "pista": "tracknumber", "disco": "discnumber", "genero": "genre", "compositor": "composer",
+    "catalogo": "catalognumber",
 }
 EDITABLES = {".mp3", ".m4a", ".mp4", ".flac", ".ogg", ".oga", ".opus"}
 MAX_PORTADA = 8 * 1024 * 1024

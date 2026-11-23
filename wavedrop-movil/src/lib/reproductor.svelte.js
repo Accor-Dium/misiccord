@@ -859,7 +859,8 @@ export function actualizarCancion(nueva) {
   for (const c of rep.cola) {
     if (c.ruta !== nueva.ruta) continue;
     Object.assign(c, { titulo: nueva.titulo, artista: nueva.artista, album: nueva.album,
-                       artista_album: nueva.artista_album, anio: nueva.anio, portada: nueva.portada });
+                       artista_album: nueva.artista_album, anio: nueva.anio, portada: nueva.portada,
+                       disco: nueva.disco, catalogo: nueva.catalogo, cd: nueva.cd });
   }
 }
 

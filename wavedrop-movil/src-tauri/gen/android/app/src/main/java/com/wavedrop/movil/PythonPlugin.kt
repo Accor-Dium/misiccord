@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -46,6 +47,11 @@ class Pedido {
 @InvokeArg
 class ArgsRed {
     var pedir: String = "" // "permiso" (diálogo del sistema) | "ajustes" (si ya lo negó) | "" (solo consultar)
+}
+
+@InvokeArg
+class ArgsPantalla {
+    var encendida: Boolean = false
 }
 
 @InvokeArg
@@ -343,6 +349,21 @@ class PythonPlugin(private val activity: Activity) : Plugin(activity) {
         val estado = getPermissionState("redLocal")
         // DENIED = ya lo negó y Android no vuelve a mostrar el diálogo: solo queda Ajustes
         invoke.resolve(JSObject().put("concedido", estado == PermissionState.GRANTED).put("negado", estado == PermissionState.DENIED))
+    }
+
+    /**
+     * Mientras ves la letra la pantalla no se apaga sola (como en Spotify). Es una bandera de la ventana: Android la
+     * respeta solo con la app a la vista, así que no gasta batería en segundo plano ni con la pantalla bloqueada.
+     */
+    @Command
+    fun pantallaEncendida(invoke: Invoke) {
+        val a = invoke.parseArgs(ArgsPantalla::class.java)
+        val ventana = pantalla
+        ventana.runOnUiThread {
+            if (a.encendida) ventana.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else ventana.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        invoke.resolve(JSObject().put("nativo", true))
     }
 
     @Command

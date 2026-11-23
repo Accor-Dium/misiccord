@@ -23,13 +23,25 @@ export const ui = $state({
   info: null, // canción abierta en la ventana de información y etiquetas (InfoCancion.svelte)
   completar: null, // canciones en la ventana de completar datos (CompletarDatos.svelte)
   resumen: null, // presentación del resumen abierta: { tipo, dias, nombre } (Resumen.svelte)
-  letra: { traducirA: "", romanizar: true }, // ajustes de las letras (se cargan al iniciar y desde Ajustes)
+  // Ajustes de las letras (se cargan al iniciar; se cambian en Ajustes o en el botón Aa de la letra)
+  letra: { traducirA: "", romanizar: true, fuente: "app", tamano: 1, posRom: "debajo" },
   caratulas: "normal", // cómo se dibujan las carátulas grandes: "normal", "cd" o "vinilo"
   reinicio: 0, // sube al tocar otra vez la pestaña en la que estás: la vista limpia su búsqueda
 });
 
 export function aplicarAjustesLetra(aj) {
-  ui.letra = { traducirA: aj.letra_traducir_a || "", romanizar: aj.letra_romanizar !== false };
+  ui.letra = {
+    traducirA: aj.letra_traducir_a || "", romanizar: aj.letra_romanizar !== false, fuente: aj.letra_fuente || "app",
+    tamano: +aj.letra_tamano || 1, posRom: aj.letra_rom_pos || "debajo",
+  };
+}
+
+/** Cambia cómo se ve la letra desde el reproductor y lo guarda (las mismas llaves que Ajustes). */
+export function ajustarLetra(cambios) {
+  const nombres = { fuente: "letra_fuente", tamano: "letra_tamano", posRom: "letra_rom_pos", romanizar: "letra_romanizar" };
+  ui.letra = { ...ui.letra, ...cambios };
+  const guardar = Object.fromEntries(Object.entries(cambios).filter(([k]) => nombres[k]).map(([k, v]) => [nombres[k], v]));
+  py("guardar_ajustes", guardar).catch(() => {});
 }
 
 export function aplicarCaratulas(estilo) {

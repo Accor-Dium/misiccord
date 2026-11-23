@@ -16,6 +16,8 @@ from typing import Callable
 
 import mutagen
 
+from . import etiquetas  # noqa: F401 (registra el número de catálogo de los m4a para leerlo aquí)
+
 EXTENSIONES = {".mp3", ".m4a", ".opus", ".ogg", ".oga", ".flac", ".wav", ".aac", ".wma", ".alac", ".aiff", ".aif"}
 
 ESQUEMA = """
@@ -25,11 +27,14 @@ CREATE TABLE IF NOT EXISTS canciones (
     titulo TEXT, artista TEXT, artista_ppal TEXT, album TEXT, artista_album TEXT,
     anio TEXT, pista INTEGER, genero TEXT, duracion REAL,
     mbid TEXT, clave TEXT, mtime REAL, agregada REAL,
-    portada TEXT  -- archivo en la caché; "" si no trae, NULL si falta buscarla en la canción
+    portada TEXT,  -- archivo en la caché; "" si no trae, NULL si falta buscarla en la canción
+    disco INTEGER, catalogo TEXT  -- disco 1, 2… y número de catálogo; catalogo NULL = falta leerlos (completar_discos)
 );
 CREATE INDEX IF NOT EXISTS idx_clave ON canciones(clave);
 CREATE INDEX IF NOT EXISTS idx_album ON canciones(album, artista_album);
 CREATE TABLE IF NOT EXISTS carpetas (ruta TEXT PRIMARY KEY);
+-- La ilustración del CD que eligió el usuario para un disco de un álbum (no hay de dónde sacarla en línea)
+CREATE TABLE IF NOT EXISTS imagenes_cd (album TEXT, grupo TEXT, disco INTEGER, ruta TEXT, PRIMARY KEY (album, grupo, disco));
 CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY, nombre TEXT UNIQUE NOT NULL, creada REAL, portada TEXT);
 -- Foto de cada artista, de YouTube Music. foto NULL con `revisada` = se buscó y no hay: no volver a preguntar en un rato
 CREATE TABLE IF NOT EXISTS fotos_artistas (nombre TEXT PRIMARY KEY COLLATE NOCASE, foto TEXT, revisada REAL);
@@ -78,6 +83,8 @@ class Cancion:
     mbid: str
     agregada: float | None = None  # cuándo llegó a la biblioteca (para ordenar por recientes)
     portada: str | None = None
+    disco: int | None = None  # en álbumes de varios discos (HIStory, The Wall…)
+    catalogo: str = ""  # número de catálogo de la edición
 
 
 @dataclass
@@ -171,7 +178,7 @@ def _primero(tags, *nombres) -> str:
 
 def leer_archivo(ruta: Path) -> dict:
     datos = {"titulo": ruta.stem, "artista": "", "artista_ppal": "", "album": "", "artista_album": "", "anio": "",
-             "pista": None, "genero": "", "duracion": None, "mbid": ""}
+             "pista": None, "genero": "", "duracion": None, "mbid": "", "disco": None, "catalogo": ""}
     try:
         f = mutagen.File(ruta, easy=True)
     except Exception:
@@ -190,6 +197,7 @@ def leer_archivo(ruta: Path) -> dict:
         datos["mbid"] = _primero(t, "musicbrainz_trackid")
         pista = _primero(t, "tracknumber").split("/")[0]
         datos["pista"] = int(pista) if pista.isdigit() else None
+        datos["disco"], datos["catalogo"] = _disco_y_catalogo(t)
     if not datos["artista"]:
         # Sin etiquetas: "Artista - Canción.mp3" o la carpeta de arriba
         artista, titulo = separar_titulo(datos["titulo"], "")
@@ -198,6 +206,11 @@ def leer_archivo(ruta: Path) -> dict:
     # intérpretes se agrupan juntas por nombre de álbum
     datos["artista_ppal"] = artista_principal(datos["artista"])
     return datos
+
+
+def _disco_y_catalogo(t) -> tuple[int | None, str]:
+    disco = _primero(t, "discnumber").split("/")[0].strip()
+    return (int(disco) if disco.isdigit() and int(disco) > 0 else None), _primero(t, "catalognumber")[:60]
 
 
 # ---------- Base de datos ----------
@@ -220,6 +233,10 @@ class Biblioteca:
             self.con.commit()
         if "portada" not in columnas:  # se llena sola después del escaneo (api._completar_portadas)
             self.con.execute("ALTER TABLE canciones ADD COLUMN portada TEXT")
+            self.con.commit()
+        if "disco" not in columnas:  # se leen después del escaneo (completar_discos), sin volver a leer todo lo demás
+            self.con.execute("ALTER TABLE canciones ADD COLUMN disco INTEGER")
+            self.con.execute("ALTER TABLE canciones ADD COLUMN catalogo TEXT")
             self.con.commit()
         de_eventos = {r[1] for r in self.con.execute("PRAGMA table_info(eventos)")}
         if "duracion" not in de_eventos:  # para las estadísticas: minutos escuchados y portada de las vistas previas
@@ -249,7 +266,8 @@ class Biblioteca:
     def _cancion(r: sqlite3.Row) -> Cancion:
         return Cancion(r["id"], Path(r["ruta"]), r["titulo"] or "", r["artista"] or "", r["album"] or "",
                        r["artista_album"] or "", r["anio"] or "", r["pista"], r["genero"] or "", r["duracion"],
-                       r["mbid"] or "", r["agregada"] if "agregada" in r.keys() else None, r["portada"])
+                       r["mbid"] or "", r["agregada"] if "agregada" in r.keys() else None, r["portada"],
+                       r["disco"] if "disco" in r.keys() else None, (r["catalogo"] if "catalogo" in r.keys() else "") or "")
 
     # --- Carpetas ---
 
@@ -290,15 +308,16 @@ class Biblioteca:
         d = leer_archivo(ruta)
         self._w(
             """INSERT INTO canciones(ruta, titulo, artista, artista_ppal, album, artista_album, anio, pista, genero,
-                                     duracion, mbid, clave, mtime, agregada)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                     duracion, mbid, clave, mtime, agregada, disco, catalogo)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(ruta) DO UPDATE SET titulo=excluded.titulo, artista=excluded.artista,
                  artista_ppal=excluded.artista_ppal, album=excluded.album, artista_album=excluded.artista_album,
                  anio=excluded.anio, pista=excluded.pista, genero=excluded.genero, duracion=excluded.duracion,
-                 mbid=excluded.mbid, clave=excluded.clave, mtime=excluded.mtime, portada=NULL""",
+                 mbid=excluded.mbid, clave=excluded.clave, mtime=excluded.mtime, portada=NULL,
+                 disco=excluded.disco, catalogo=excluded.catalogo""",
             (str(ruta), d["titulo"], d["artista"], d["artista_ppal"], d["album"], d["artista_album"], d["anio"],
              d["pista"], d["genero"], d["duracion"], d["mbid"], clave(d["artista"], d["titulo"]),
-             ruta.stat().st_mtime, time.time()),
+             ruta.stat().st_mtime, time.time(), d["disco"], d["catalogo"]),
         )
 
     def escanear(self, progreso: Callable[[int], None] | None = None,
@@ -371,7 +390,7 @@ class Biblioteca:
         if texto:
             sql += " AND (titulo LIKE ? OR artista LIKE ? OR album LIKE ?)"
             params += (f"%{texto}%",) * 3
-        sql += " ORDER BY artista COLLATE NOCASE, album COLLATE NOCASE, pista, titulo COLLATE NOCASE"
+        sql += " ORDER BY artista COLLATE NOCASE, album COLLATE NOCASE, COALESCE(disco, 1), pista, titulo COLLATE NOCASE"
         return [self._cancion(r) for r in self._q(sql, params)]
 
     def cancion_por_ruta(self, ruta: Path) -> Cancion | None:
@@ -432,7 +451,7 @@ class Biblioteca:
     def canciones_de_album(self, album: "Album") -> list[Cancion]:
         return [self._cancion(r) for r in self._q(
             """SELECT * FROM canciones WHERE album = ? COLLATE NOCASE AND COALESCE(artista_album, '') = ? COLLATE NOCASE
-               ORDER BY pista, titulo COLLATE NOCASE""", (album.nombre, album.grupo))]
+               ORDER BY COALESCE(disco, 1), pista, titulo COLLATE NOCASE""", (album.nombre, album.grupo))]
 
     def artistas(self, carpeta: str = "") -> list[sqlite3.Row]:
         """Cada artista con una portada suya (de sobra para listarlo sin internet) y su foto si ya se buscó."""
@@ -496,7 +515,7 @@ class Biblioteca:
     def canciones_de_genero(self, genero: str) -> list[Cancion]:
         return [self._cancion(r) for r in self._q(
             """SELECT * FROM canciones WHERE genero = ? COLLATE NOCASE
-               ORDER BY artista COLLATE NOCASE, album COLLATE NOCASE, pista, titulo COLLATE NOCASE""", (genero,))]
+               ORDER BY artista COLLATE NOCASE, album COLLATE NOCASE, COALESCE(disco, 1), pista, titulo COLLATE NOCASE""", (genero,))]
 
     def veces_por_ruta(self) -> dict[str, int]:
         """Cuántas veces ha sonado cada archivo (una sola consulta, para ordenar por más reproducidas)."""
@@ -529,7 +548,7 @@ class Biblioteca:
     def canciones_de_artista(self, artista: str) -> list[Cancion]:
         return [self._cancion(r) for r in self._q(
             """SELECT * FROM canciones WHERE artista_ppal = ? COLLATE NOCASE
-               ORDER BY album COLLATE NOCASE, pista, titulo COLLATE NOCASE""", (artista,))]
+               ORDER BY album COLLATE NOCASE, COALESCE(disco, 1), pista, titulo COLLATE NOCASE""", (artista,))]
 
     # --- Eliminar ---
 
@@ -666,6 +685,40 @@ class Biblioteca:
         return [(self._cancion(r), r["veces"]) for r in self._q(
             """SELECT c.*, COUNT(*) AS veces FROM eventos e JOIN canciones c ON c.ruta = e.ruta
                WHERE e.tipo = 'reproduccion' GROUP BY c.id ORDER BY veces DESC, MAX(e.fecha) DESC LIMIT ?""", (n,))]
+
+    def completar_discos(self) -> int:
+        """Lee disco y número de catálogo de las canciones que llegaron antes de que la base los guardara. Solo esas
+        dos etiquetas: forzar el escaneo completo también borraría las portadas y las volvería a buscar todas."""
+        filas = self._q("SELECT ruta FROM canciones WHERE catalogo IS NULL")
+        lote = []
+        for r in filas:
+            try:
+                f = mutagen.File(r["ruta"], easy=True)
+                disco, catalogo = _disco_y_catalogo(f.tags if f is not None else None)
+            except Exception:
+                disco, catalogo = None, ""
+            lote.append((disco, catalogo, r["ruta"]))
+        with self.candado:
+            self.con.executemany("UPDATE canciones SET disco = ?, catalogo = ? WHERE ruta = ?", lote)
+            self.con.commit()
+        return len(lote)
+
+    # --- Ilustración del CD ---
+
+    def imagenes_cd(self) -> dict[tuple[str, str, int], str]:
+        return {(r["album"].lower(), r["grupo"].lower(), r["disco"]): r["ruta"] for r in self._q("SELECT * FROM imagenes_cd")}
+
+    def poner_imagen_cd(self, album: str, grupo: str, disco: int, ruta: str | None) -> str | None:
+        """Guarda (o quita, con None) la imagen de ese disco. Devuelve la que había para borrar el archivo."""
+        with self.candado:
+            vieja = self.con.execute("SELECT ruta FROM imagenes_cd WHERE album = ? COLLATE NOCASE AND grupo = ? COLLATE NOCASE AND disco = ?",
+                                     (album, grupo, disco)).fetchone()
+            self.con.execute("DELETE FROM imagenes_cd WHERE album = ? COLLATE NOCASE AND grupo = ? COLLATE NOCASE AND disco = ?",
+                             (album, grupo, disco))
+            if ruta:
+                self.con.execute("INSERT INTO imagenes_cd(album, grupo, disco, ruta) VALUES (?,?,?,?)", (album, grupo, disco, ruta))
+            self.con.commit()
+        return vieja["ruta"] if vieja else None
 
     def historial(self, n: int = 500) -> list[tuple[Cancion | None, sqlite3.Row]]:
         """Cada reproducción, de la más reciente a la más vieja: (tu canción o None si fue en línea, el evento)."""

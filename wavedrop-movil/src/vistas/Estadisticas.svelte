@@ -143,7 +143,7 @@
 
       {#if datos.generos.length}
         <h2>{t("Géneros")}</h2>
-        <p class="tenue nota">{t("De tus canciones descargadas (las vistas previas no traen género).")}</p>
+        <p class="tenue nota">{t("De tus canciones descargadas (las que escuchas en línea no traen género).")}</p>
         <ol class="barras">
           {#each datos.generos as g}
             <li>

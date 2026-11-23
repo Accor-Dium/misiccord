@@ -37,6 +37,9 @@ AJUSTES_POR_DEFECTO = {
     "video_descargar": False,  # bajar también el videoclip (mp4) al descargar una canción
     "letra_traducir_a": "",  # idioma al que se traducen las letras ("" = no traducir)
     "letra_romanizar": True,  # mostrar la romanización de letras en coreano, japonés, ruso…
+    "letra_fuente": "app",  # letra del reproductor: "app", "serif", "maquina", "condensada", "mano" o "cursiva"
+    "letra_tamano": 1.0,  # escala de la letra (0.8 a 1.4)
+    "letra_rom_pos": "debajo",  # romanización "debajo" o "arriba" del original, o "sola" (en lugar del original)
     "eq_activo": False,    # ecualizador (Web Audio): apagado, el audio va directo como siempre
     "eq_bandas": [0, 0, 0, 0, 0],  # dB de cada banda; cuántas hay (3, 5, 10, 15 o 31) dice qué frecuencias son
     "eq_mono": False,      # sumar izquierda y derecha (también va por Web Audio)
@@ -196,9 +199,50 @@ def _indexar(ruta: Path) -> None:
 
 
 def _local(c: biblioteca.Cancion) -> dict:
-    return {"local": True, "ruta": str(c.ruta), "db_id": c.id, "titulo": c.titulo, "artista": c.artista,
-            "album": c.album, "artista_album": c.artista_album, "anio": c.anio, "pista": c.pista, "genero": c.genero, "duracion": c.duracion, "agregada": c.agregada,
-            "portada": c.portada or None}
+    d = {"local": True, "ruta": str(c.ruta), "db_id": c.id, "titulo": c.titulo, "artista": c.artista,
+         "album": c.album, "artista_album": c.artista_album, "anio": c.anio, "pista": c.pista, "genero": c.genero, "duracion": c.duracion, "agregada": c.agregada,
+         "portada": c.portada or None}
+    if c.disco:
+        d["disco"] = c.disco
+    if c.catalogo:
+        d["catalogo"] = c.catalogo
+    if c.album and _imagenes_cd():
+        cd = _imagenes_cd().get((c.album.lower(), c.artista_album.lower(), c.disco or 1))
+        if cd:
+            d["cd"] = cd
+    return d
+
+
+def _imagenes_cd() -> dict:
+    """Las ilustraciones de CD que eligió el usuario, en memoria: _local las consulta por cada canción."""
+    if _estado.get("imagenes_cd") is None:
+        _estado["imagenes_cd"] = _db().imagenes_cd()
+    return _estado["imagenes_cd"]
+
+
+def imagen_cd(d: dict) -> dict:
+    """Pone o quita (imagen vacía) la ilustración del CD de un disco de tu álbum: {album, grupo, disco, imagen (base64 JPG)}.
+    No hay de dónde sacarla en línea, así que la elige el usuario. Se ve en el álbum y, con las carátulas como CD, gira en el reproductor."""
+    import base64
+    import hashlib
+    album, grupo, disco = d["album"], d.get("grupo") or "", int(d.get("disco") or 1)
+    ruta = None
+    if d.get("imagen"):
+        datos = base64.b64decode(d["imagen"].split(",", 1)[-1])
+        if datos[:3] != b"\xff\xd8\xff" and datos[:8] != b"\x89PNG\r\n\x1a\n":
+            raise RuntimeError("La imagen tiene que ser JPG o PNG")
+        carpeta = plataforma.carpeta_datos() / "discos_cd"
+        carpeta.mkdir(parents=True, exist_ok=True)
+        # El nombre cambia con cada imagen: la interfaz guardaría la vieja si se llamara igual
+        nombre = hashlib.sha1(f"{album}|{grupo}|{disco}".lower().encode()).hexdigest()[:16]
+        destino = carpeta / f"{nombre}-{int(time.time())}.jpg"
+        destino.write_bytes(datos)
+        ruta = str(destino)
+    vieja = _db().poner_imagen_cd(album, grupo, disco, ruta)
+    if vieja and vieja != ruta:
+        Path(vieja).unlink(missing_ok=True)
+    _estado["imagenes_cd"] = None
+    return {"ruta": ruta}
 
 
 def _en_linea(r: explorar.ResultadoCancion, disco: str = "") -> dict:
@@ -255,6 +299,8 @@ def _escanear(visible: bool = False):
         # sin_cambios: las vistas no recargan (cada arranque terminaba redibujando la biblioteca entera por nada)
         emitir("biblioteca", {"nuevas": nuevas, "quitadas": quitadas, "total": _db().total(),
                               "sin_cambios": not (nuevas or quitadas or cambiadas)})
+        if _db().completar_discos():  # bases de antes de que se guardaran disco y número de catálogo
+            emitir("biblioteca", {"nuevas": 0, "quitadas": 0, "total": _db().total()})
         _completar_portadas()
     except Exception as e:
         emitir("error", {"donde": "escaneo", "mensaje": str(e)})
@@ -1261,8 +1307,7 @@ def descargar_video(d: dict) -> dict:
 
 
 def letra(d: dict) -> dict:
-    # Las que suenan en línea no tienen archivo: su .lrc se guarda en la caché de previas
-    ruta = Path(d["ruta"]) if d.get("ruta") else explorar.carpeta_cache() / f"{d['id']}.letra"
+    ruta = _ruta_letra(d)
     l = letras.obtener_letra(ruta, d.get("titulo", ""), d.get("artista", ""), d.get("album", ""), d.get("duracion"),
                              d.get("id"))
     textos = [t for _, t in l.lineas]
@@ -1273,6 +1318,25 @@ def letra(d: dict) -> dict:
         if any(rom):
             r["romanizacion"] = rom
     return r
+
+
+def _ruta_letra(d: dict) -> Path:
+    # Las que suenan en línea no tienen archivo: su .lrc se guarda en la caché de previas
+    return Path(d["ruta"]) if d.get("ruta") else explorar.carpeta_cache() / f"{d['id']}.letra"
+
+
+def letra_guardar(d: dict) -> dict:
+    """Guarda la letra con los tiempos que corregiste (todo junto o verso por verso) en su .lrc: así se queda
+    para la próxima vez y otros reproductores también la leen bien."""
+    lineas = [(int(ms), str(texto)) for ms, texto in d.get("lineas") or [] if ms is not None]
+    if not lineas:
+        raise RuntimeError("Esta letra no tiene tiempos que guardar")
+    texto = "\n".join(f"[{max(0, ms) // 60000:02d}:{max(0, ms) % 60000 / 1000:05.2f}]{t}" for ms, t in lineas)
+    try:
+        _ruta_letra(d).with_suffix(".lrc").write_text(texto + "\n", encoding="utf-8")
+    except OSError as e:
+        raise RuntimeError("No pude guardar la letra (¿el archivo está en otra carpeta sin permiso?)") from e
+    return {"ok": True}
 
 
 def letra_traduccion(d: dict) -> dict:
@@ -1794,7 +1858,7 @@ FUNCIONES = {
     "categoria_guardar": categoria_guardar, "categoria_borrar": categoria_borrar,
     "renombrar_playlist": renombrar_playlist, "portada_playlist": portada_playlist, "ordenar_playlist": ordenar_playlist,
     "reproduccion": reproduccion, "estadisticas": estadisticas, "previa": previa, "precargar": precargar, "letra": letra,
-    "letra_traduccion": letra_traduccion,
+    "letra_guardar": letra_guardar, "imagen_cd": imagen_cd, "letra_traduccion": letra_traduccion,
     "descargar": descargar, "descargas": descargas_, "cancelar_descarga": cancelar_descarga,
     "limpiar_descargas": limpiar_descargas,
     "jam_crear": jam_crear, "jam_cerrar": jam_cerrar, "jam_buscar": jam_buscar, "jam_qr": jam_qr,

@@ -325,7 +325,7 @@ def previa(video_id: str) -> Path:
     except Exception as e:
         raise RuntimeError(logger.ultimo_error or str(e)) from e
     if not info or not info.get("requested_downloads"):
-        raise RuntimeError(logger.ultimo_error or "No se pudo cargar la vista previa")
+        raise RuntimeError(logger.ultimo_error or "No se pudo cargar la canción en línea")
     # Limpiar las más viejas
     viejas = sorted(cache.glob("*"), key=lambda p: p.stat().st_mtime, reverse=True)[25:]
     for p in viejas:

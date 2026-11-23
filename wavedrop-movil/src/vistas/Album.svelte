@@ -3,7 +3,9 @@
   import { fade } from "svelte/transition";
   import { py, src } from "../lib/api.js";
   import { abrir, atras, aviso, descargar, descargarLink, mostrarHoja, ui } from "../lib/estado.svelte.js";
-  import { reproducir, reproducirAleatorio } from "../lib/reproductor.svelte.js";
+  import { actualizarCancion, reproducir, reproducirAleatorio } from "../lib/reproductor.svelte.js";
+  import { aJpeg } from "../lib/imagen.js";
+  import DiscoCD from "../componentes/DiscoCD.svelte";
   import { pedirEliminar } from "../lib/eliminar.js";
   import { canciones, t } from "../lib/idioma.svelte.js";
   import { categoriasDe, esDecada, listaCategorias } from "../lib/categorias.js";
@@ -128,6 +130,61 @@
     });
   }
 
+  // ---------- Discos e ilustración del CD (solo tus álbumes: YouTube Music no dice de qué disco es cada pista) ----------
+  const discos = $derived.by(() => {
+    if (!a?.local) return null;
+    const grupos = new Map();
+    a.canciones.forEach((c, i) => {
+      const n = c.disco || 1;
+      if (!grupos.has(n)) grupos.set(n, []);
+      grupos.get(n).push({ c, i });
+    });
+    if (grupos.size < 2) return null;
+    return [...grupos].sort(([x], [y]) => x - y).map(([numero, filas]) => ({ numero, filas, cd: filas.find((f) => f.c.cd)?.c.cd }));
+  });
+  const cdUnico = $derived(!discos && a?.local ? a.canciones.find((c) => c.cd)?.cd : null);
+  const cdPortada = $derived(discos ? discos.find((d) => d.cd)?.cd : cdUnico);
+  // El número de catálogo de la edición: el que más se repite (alguna pista puede no traerlo)
+  const catalogo = $derived.by(() => {
+    const cuenta = new Map();
+    for (const c of a?.canciones ?? []) if (c.catalogo) cuenta.set(c.catalogo, (cuenta.get(c.catalogo) || 0) + 1);
+    return [...cuenta].sort((x, y) => y[1] - x[1])[0]?.[0] ?? "";
+  });
+
+  let entradaCD = $state();
+  let discoCD = 1;
+  function opcionesCD(numero, actual) {
+    discoCD = numero;
+    const nombre = discos ? t("Disco {n}", { n: numero }) : a.titulo;
+    mostrarHoja({
+      titulo: t("Ilustración del CD"), subtitulo: nombre,
+      opciones: [
+        { texto: actual ? t("Cambiar la imagen") : t("Elegir una imagen"), icono: "disco", accion: () => entradaCD.click() },
+        ...(actual ? [{ texto: t("Quitar la imagen"), icono: "basura", peligro: true, accion: () => guardarCD(null) }] : []),
+      ],
+    });
+  }
+  async function elegirCD(ev) {
+    const archivo = ev.currentTarget.files?.[0];
+    ev.currentTarget.value = "";
+    if (!archivo) return;
+    try {
+      guardarCD(await aJpeg(archivo));
+    } catch {
+      aviso(t("No pude usar esa imagen"), "error");
+    }
+  }
+  async function guardarCD(imagen) {
+    try {
+      await py("imagen_cd", { album: e.local.nombre, grupo: e.local.grupo, disco: discoCD, imagen });
+      const r = await py("album_local", { nombre: e.local.nombre, artista: e.local.artista, grupo: e.local.grupo });
+      e.datos = { ...e.datos, canciones: r.canciones };
+      r.canciones.forEach(actualizarCancion); // la que suena también gira con su CD nuevo
+    } catch (err) {
+      aviso(err.message, "error");
+    }
+  }
+
   function descargarTodo() {
     if (a.lista) descargarLink(a.lista).catch(() => descargar(faltan, a.titulo));
     else descargar(faltan, a.titulo);
@@ -139,14 +196,19 @@
   {#if a}
     <div class="hero" in:fade={{ duration: 300 }}>
       <div class="ambiente" style:background-image={a.portada ? `url("${src(a.portada)}")` : "none"}></div>
-      <div class="tapa"><Portada url={a.portada} radio="12px" sombra objeto etiqueta={{ titulo: a.titulo, artista: a.artista, anio: a.anio, pistas: a.canciones }} /></div>
+      <div class="tapa" class:con-cd={cdPortada && ui.caratulas !== "vinilo"}>
+        <!-- Su CD asoma detrás de la carátula (el vinilo ya trae su propio disco) -->
+        {#if cdPortada && ui.caratulas !== "vinilo"}<div class="cd-asoma"><DiscoCD url={cdPortada} /></div>{/if}
+        <Portada url={a.portada} radio="12px" sombra objeto etiqueta={{ titulo: a.titulo, artista: a.artista, anio: a.anio, pistas: a.canciones }} />
+      </div>
       <h1>{a.titulo}</h1>
       {#if alArtista}
         <button class="artista" onclick={() => abrir("artista", alArtista)}>{a.artista}</button>
       {:else}
         <p class="artista">{a.artista}</p>
       {/if}
-      <p class="meta">{[a.tipo === "Álbum" || a.tipo === "Playlist" ? t(a.tipo) : a.tipo, a.anio, canciones(a.canciones.length), duracion ? `${duracion} min` : ""].filter(Boolean).join(" · ")}</p>
+      <p class="meta">{[a.tipo === "Álbum" || a.tipo === "Playlist" ? t(a.tipo) : a.tipo, a.anio, discos ? t("{n} discos", { n: discos.length }) : "", canciones(a.canciones.length), duracion ? `${duracion} min` : ""].filter(Boolean).join(" · ")}</p>
+      {#if catalogo}<p class="catalogo" title={t("Número de catálogo")}>{t("Nº de catálogo")} <b>{catalogo}</b></p>{/if}
       {#if a.local && completo?.encontrado}
         <div class="avance" title={t("{n} de {total} canciones", { n: tienes, total: completo.total })}>
           <span class="barra"><i style:width="{(tienes / (completo.total || 1)) * 100}%"></i></span>
@@ -171,10 +233,27 @@
       {/if}
     </div>
     <div class="canciones">
-      {#each a.canciones as c, i}
-        <FilaCancion cancion={c} numero={c.pista || i + 1} sinPortada alTocar={() => reproducir(a.canciones, i, a.titulo)} />
-      {/each}
+      {#if discos}
+        {#each discos as d (d.numero)}
+          <div class="cabeza-disco">
+            <button class="boton-cd" onclick={() => opcionesCD(d.numero, d.cd)} aria-label={t("Ilustración del CD")} title={t("Ilustración del CD")}>
+              {#if d.cd}<DiscoCD url={d.cd} tam="42px" />{:else}<span class="cd-vacio"><Icono nombre="disco" tam={22} /></span>{/if}
+            </button>
+            <span class="nombre-disco"><b>{t("Disco {n}", { n: d.numero })}</b><small class="tenue">{canciones(d.filas.length)}</small></span>
+            <button class="redondo" onclick={() => reproducir(d.filas.map((f) => f.c), 0, `${a.titulo} · ${t("Disco {n}", { n: d.numero })}`)}
+                    aria-label={t("Reproducir el disco {n}", { n: d.numero })} title={t("Reproducir el disco {n}", { n: d.numero })}><Icono nombre="play" relleno tam={20} /></button>
+          </div>
+          {#each d.filas as { c, i } (c.ruta)}
+            <FilaCancion cancion={c} numero={c.pista || i + 1} sinPortada alTocar={() => reproducir(a.canciones, i, a.titulo)} />
+          {/each}
+        {/each}
+      {:else}
+        {#each a.canciones as c, i}
+          <FilaCancion cancion={c} numero={c.pista || i + 1} sinPortada alTocar={() => reproducir(a.canciones, i, a.titulo)} />
+        {/each}
+      {/if}
     </div>
+    {#if a.local}<input class="oculto" type="file" accept="image/*" bind:this={entradaCD} onchange={elegirCD} />{/if}
     {#if a.local}
       <div class="titulo-seccion revision">
         <span>
@@ -200,6 +279,11 @@
           {/if}
           <button class="pildora oscura chica" onclick={() => (editando = { enLinea: true })}><Icono nombre="etiqueta" tam={18} /> {t("Guardar datos en tus archivos")}</button>
           <button class="pildora oscura chica" onclick={elegirCategorias}><Icono nombre="ordenar" tam={18} /> {t("Categorías")}</button>
+          {#if !discos}
+            <button class="pildora oscura chica" onclick={() => opcionesCD(1, cdUnico)}>
+              {#if cdUnico}<DiscoCD url={cdUnico} tam="22px" />{:else}<Icono nombre="disco" tam={18} />{/if} {t("Ilustración del CD")}
+            </button>
+          {/if}
         </div>
       {/if}
       {#each completo?.faltantes ?? [] as c, i (c.id)}
@@ -239,4 +323,19 @@
   .acciones { display: flex; gap: 10px; justify-content: center; align-items: center; margin: 20px 0 14px; }
   .acciones .pildora { flex: 1; max-width: 170px; }
   .borrar { color: var(--rojo); }
+  .catalogo { margin: 4px 0 0; font-size: 12.5px; color: var(--tenue); letter-spacing: 0.3px; }
+  .catalogo b { color: var(--texto); font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* El CD sale por la derecha de la carátula; la pareja se recorre a la izquierda para quedar centrada */
+  .tapa { position: relative; }
+  .tapa.con-cd { transform: translateX(-12%); }
+  .cd-asoma { position: absolute; top: 5%; bottom: 5%; right: -24%; aspect-ratio: 1; z-index: 0; }
+  .cd-asoma :global(.cd) { width: 100% !important; }
+  .tapa > :global(.portada), .tapa > :global(.cd) { position: relative; z-index: 1; }
+  .cabeza-disco { display: flex; align-items: center; gap: 12px; margin: 18px 0 4px; }
+  .boton-cd { display: grid; place-items: center; width: 46px; height: 46px; flex-shrink: 0; }
+  .cd-vacio { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; border: 1.5px dashed var(--borde-fuerte); color: var(--tenue); }
+  .nombre-disco { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .nombre-disco b { font-size: 16px; font-weight: 800; }
+  .nombre-disco small { font-size: 12.5px; }
+  .oculto { display: none; }
 </style>

@@ -2,13 +2,15 @@
   import { src, tiempo } from "../lib/api.js";
   import { colorDe } from "../lib/colorPortada.svelte.js";
   import { ui } from "../lib/estado.svelte.js";
+  import DiscoCD from "./DiscoCD.svelte";
   import Icono from "./Icono.svelte";
 
   // Portada con aparición suave y un icono si no hay imagen.
   // objeto: en lo que se ve grande se dibuja como estuche de CD o vinilo si así está en Ajustes (en listas estorbaría).
   // giro (true/false): en vinilo se ve el disco entero, girando mientras sea true, en vez de la funda; en cassette giran los carretes.
   // etiqueta ({ titulo, artista, anio, pistas: [{ titulo, duracion }] }): lo que se imprime en la etiqueta del cassette cuando se ve grande.
-  let { url = null, tam = "100%", radio = "10px", redonda = false, icono = "nota", sombra = false, objeto = false, giro = undefined, etiqueta = null } = $props();
+  // cd: la ilustración del CD que eligió el usuario; con las carátulas como CD, el reproductor (giro) muestra ese disco girando.
+  let { url = null, tam = "100%", radio = "10px", redonda = false, icono = "nota", sombra = false, objeto = false, giro = undefined, etiqueta = null, cd = null } = $props();
   let cargada = $state(false);
   let fallo = $state(false);
   let intentos = $state(0);
@@ -43,6 +45,9 @@
   </div>
 {/snippet}
 
+{#if estilo === "cd" && giro !== undefined && cd}
+  <DiscoCD url={cd} tam={tam} gira={giro} />
+{:else}
 <div
   class="portada"
   class:sombra={sombra && estilo === "normal"}
@@ -76,6 +81,7 @@
     <span class="tornillos"></span>
   {/if}
 </div>
+{/if}
 
 <style>
   .portada { position: relative; aspect-ratio: 1; flex-shrink: 0; color: var(--tenue); }

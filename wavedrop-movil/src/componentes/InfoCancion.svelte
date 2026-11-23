@@ -122,7 +122,7 @@
         {/if}
       </div>
       <div class="textos">
-        <small class="etiqueta">{editable ? t("DESCARGADA") : datos?.descargada ? t("DESCARGADA · SOLO LECTURA") : t("VISTA PREVIA")}</small>
+        <small class="etiqueta">{editable ? t("DESCARGADA") : datos?.descargada ? t("DESCARGADA · SOLO LECTURA") : t("EN LÍNEA")}</small>
         <b>{c.titulo}</b>
         <span class="tenue">{c.artista}</span>
       </div>

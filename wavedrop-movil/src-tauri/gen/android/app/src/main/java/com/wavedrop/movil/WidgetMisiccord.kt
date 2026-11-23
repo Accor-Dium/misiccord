@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.widget.RemoteViews
 import java.io.File
 
@@ -15,8 +16,9 @@ import java.io.File
  * Widget de la pantalla de inicio: abre Misiccord con un toque y muestra la canción con anterior / reproducir-pausar /
  * siguiente. La última canción se recuerda aquí: con la app cerrada se sigue viendo y su Play la abre y sigue sonando.
  *
- * Los botones van a ServicioMedios (los mismos de la notificación), menos Play, que va a ReanudarWidget. Con la app
- * cerrada anterior y siguiente solo abren la app (Python y la interfaz viven en ella).
+ * Todos los botones van a ServicioMedios (los mismos de la notificación). Play con la app cerrada también: el servicio
+ * retoma lo que sonaba sin abrir la app (ReproductorAuto), así funciona con el cel bloqueado. Antes iba a una Activity
+ * (ReanudarWidget) y Android pedía desbloquear antes de abrirla. Con la app cerrada anterior y siguiente solo la abren.
  */
 class WidgetMisiccord : AppWidgetProvider() {
     companion object {
@@ -52,7 +54,7 @@ class WidgetMisiccord : AppWidgetProvider() {
             else archivo.outputStream().use { imagen.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         }
 
-        private fun recordada(contexto: Context): EstadoMedios? {
+        fun recordada(contexto: Context): EstadoMedios? {
             val p = contexto.getSharedPreferences(PREFERENCIAS, Context.MODE_PRIVATE)
             val titulo = p.getString("titulo", null) ?: return null
             return EstadoMedios(titulo, p.getString("artista", "") ?: "", "", null, 0.0, 0.0, sonando = false, enJam = false)
@@ -87,7 +89,11 @@ class WidgetMisiccord : AppWidgetProvider() {
             v.setImageViewResource(R.id.widget_play, if (e.sonando) R.drawable.widget_pausa else R.drawable.widget_play)
             v.setContentDescription(R.id.widget_play,
                 contexto.getString(if (e.sonando) R.string.widget_pausar else R.string.widget_reproducir))
-            v.setOnClickPendingIntent(R.id.widget_play, if (e.sonando) boton(contexto, "pausa") else reanudar(contexto))
+            v.setOnClickPendingIntent(R.id.widget_play, when {
+                e.sonando -> boton(contexto, "pausa")
+                viva -> boton(contexto, "play")
+                else -> retomar(contexto)
+            })
             v.setOnClickPendingIntent(R.id.widget_siguiente, if (viva) boton(contexto, "siguiente") else abrir)
             v.setBoolean(R.id.widget_siguiente, "setEnabled", viva)
             v.setInt(R.id.widget_siguiente, "setImageAlpha", if (viva) 255 else 90)
@@ -99,10 +105,13 @@ class WidgetMisiccord : AppWidgetProvider() {
             return v
         }
 
-        private fun reanudar(contexto: Context): PendingIntent = PendingIntent.getActivity(
-            contexto, 2, Intent(contexto, ReanudarWidget::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        /** Play con la app cerrada: arranca el servicio en primer plano (un servicio normal no puede arrancar así desde el widget). */
+        private fun retomar(contexto: Context): PendingIntent {
+            val intento = Intent(contexto, ServicioMedios::class.java).setAction("retomar")
+            val banderas = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) PendingIntent.getForegroundService(contexto, 2, intento, banderas)
+            else PendingIntent.getService(contexto, 2, intento, banderas)
+        }
 
         private fun boton(contexto: Context, accion: String): PendingIntent = PendingIntent.getService(
             contexto, ("widget-$accion").hashCode(), Intent(contexto, ServicioMedios::class.java).setAction(accion),

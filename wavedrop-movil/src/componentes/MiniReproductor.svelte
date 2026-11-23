@@ -61,7 +61,7 @@
       <Portada url={rep.actual.portada} tam="46px" radio="8px" />
       <div class="textos">
         <b class="cortar">{rep.actual.titulo}</b>
-        <small class="cortar">{rep.actual.artista}{#if !rep.actual.ruta} · {t("vista previa")}{/if}</small>
+        <small class="cortar">{rep.actual.artista}{#if !rep.actual.ruta} · {t("en línea")}{/if}</small>
       </div>
     </button>
     <button class="redondo play" onclick={alternar} aria-label={rep.sonando ? t("Pausar") : t("Reproducir")}>

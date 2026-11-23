@@ -13,14 +13,18 @@
   // Editar un álbum completo, como en Groove: a mano o con "Actualizar en línea" (MusicBrainz). Al elegir una edición cada
   // canción se empareja con su pista; las que no coinciden del todo se resuelven una por una: otra pista, dejar tu nombre
   // o no incluirla (y entonces se sigue buscando a qué álbum pertenece).
-  let { album, enLinea = false, alCerrar, alGuardar } = $props(); // enLinea: abrir ya buscando en línea
+  // enLinea: abrir ya buscando en línea. nuevo: "Crear álbum" con canciones sueltas que elegiste (se numeran en ese orden)
+  let { album, enLinea = false, nuevo = false, alCerrar, alGuardar } = $props();
 
   let nombre = $state(album.titulo);
   let artista = $state(album.artista);
   let anio = $state(album.anio || "");
   let genero = $state(album.canciones.find((c) => c.genero)?.genero ?? "");
   // destino: "mio" (dejar mi nombre), "fuera" (no incluirla) o el índice de una pista del álbum
-  let filas = $state(album.canciones.map((c) => ({ c, pista: c.pista ?? "", disco: "", titulo: c.titulo, artista: c.artista, destino: "mio", estado: "" })));
+  let catalogo = $state(album.canciones.find((c) => c.catalogo)?.catalogo ?? "");
+  let filas = $state(album.canciones.map((c, i) => ({
+    c, pista: nuevo ? i + 1 : c.pista ?? "", disco: nuevo ? "" : c.disco ?? "", titulo: c.titulo, artista: c.artista, destino: "mio", estado: "",
+  })));
   let online = $state(null); // la edición elegida con sus pistas
   let usarPortada = $state(true);
   let imagenNueva = $state(null);
@@ -66,6 +70,7 @@
       artista = online.artista_album || artista;
       anio = online.anio || anio;
       genero = online.genero || genero;
+      catalogo = online.catalogo || catalogo;
       imagenNueva = null;
       filas.forEach((f, i) => {
         const par = r.parejas[i];
@@ -89,7 +94,7 @@
       f.titulo = f.c.titulo;
       f.artista = f.c.artista;
       f.pista = f.c.pista ?? "";
-      f.disco = "";
+      f.disco = f.c.disco ?? "";
       f.estado = estado ?? "propio";
     } else {
       ponerPista(f, Number(valor), "elegida");
@@ -130,7 +135,7 @@
         campos: {
           titulo: f.titulo.trim() || f.c.titulo, artista: f.artista, album: nombre.trim(), artista_album: artista.trim(),
           anio: String(anio).trim(), genero: genero.trim(), pista: String(f.pista ?? "").trim(),
-          ...(f.disco ? { disco: String(f.disco) } : {}),
+          disco: String(f.disco ?? "").trim(), catalogo: catalogo.trim(),
         },
       }));
       const portada = imagenNueva ? { imagen: imagenNueva }
@@ -138,7 +143,7 @@
       const r = await py("album_guardar", { canciones, ...portada });
       r.canciones.forEach(actualizarCancion);
       if (r.fallidas.length) aviso(t("No se pudieron guardar {n}: {error}", { n: r.fallidas.length, error: r.fallidas[0].error }), "error");
-      else aviso(t("Álbum guardado"), "ok");
+      else aviso(nuevo ? t("Álbum creado") : t("Álbum guardado"), "ok");
       const fuera = filas.filter((f) => f.destino === "fuera").map((f) => f.c);
       alGuardar({ nombre: nombre.trim(), artista: artista.trim(), grupo: artista.trim(), anio: String(anio).trim(), portada: r.canciones[0]?.portada ?? album.portada });
       if (fuera.length) completarDatos(fuera); // las que no eran de este álbum: se sigue buscando el suyo
@@ -151,9 +156,9 @@
 </script>
 
 <div class="fondo-modal" use:aBody transition:fade={{ duration: 180 }} onclick={alCerrar} role="presentation"></div>
-<div class="modal" use:aBody transition:scale={{ duration: 220, start: 0.96 }} role="dialog" aria-label={t("Editar información del álbum")}>
+<div class="modal" use:aBody transition:scale={{ duration: 220, start: 0.96 }} role="dialog" aria-label={nuevo ? t("Crear álbum") : t("Editar información del álbum")}>
   <div class="cabeza">
-    <h2>{t("Editar información del álbum")}</h2>
+    <h2>{nuevo ? t("Crear álbum") : t("Editar información del álbum")}</h2>
     <button class="en-linea" onclick={buscar}>{t("Actualizar en línea")}</button>
   </div>
 
@@ -192,6 +197,7 @@
             <label><small>{t("Género")}</small><input bind:value={genero} /></label>
             <label><small>{t("Año")}</small><input bind:value={anio} inputmode="numeric" /></label>
           </div>
+          <label><small>{t("Número de catálogo")}</small><input bind:value={catalogo} placeholder={t("Opcional, p. ej. EPC 474709 2")} /></label>
         </div>
         <div class="tapa">
           {#if imagenNueva}
@@ -215,11 +221,13 @@
         </p>
       {/if}
 
-      <div class="titulos" aria-hidden="true"><small>{t("Pista")}</small><small>{t("Título")}</small><small>{t("Intérprete")}</small></div>
+      {#if nuevo}<p class="tenue resumen">{t("Se escribe en las etiquetas de cada canción: quedan como un álbum de verdad, también en otros reproductores. Cambia el número de pista para ordenarlas.")}</p>{/if}
+      <div class="titulos" aria-hidden="true"><small>{t("Pista")}</small><small>{t("Disco")}</small><small>{t("Título")}</small><small>{t("Intérprete")}</small></div>
       {#each filas as f (f.c.ruta)}
         <div class="fila" class:fuera={f.destino === "fuera"}>
           <div class="renglon">
             <input class="pista" bind:value={f.pista} inputmode="numeric" aria-label={t("Pista")} disabled={f.destino === "fuera"} />
+            <input class="pista" bind:value={f.disco} inputmode="numeric" placeholder="—" aria-label={t("Disco")} title={t("Disco (en álbumes de varios discos)")} disabled={f.destino === "fuera"} />
             <input bind:value={f.titulo} oninput={() => resolver(f)} aria-label={t("Título")} disabled={f.destino === "fuera"} />
             <input bind:value={f.artista} aria-label={t("Intérprete")} disabled={f.destino === "fuera"} />
           </div>
@@ -280,10 +288,10 @@
   .marca input { accent-color: var(--cian); width: 17px; height: 17px; }
   .resumen { margin: 10px 0 0; font-size: 13.5px; }
   .aviso-duda { color: #fbbf24; font-weight: 600; }
-  .titulos { display: grid; grid-template-columns: 54px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 12px; }
+  .titulos { display: grid; grid-template-columns: 50px 46px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 12px; }
   .fila { padding: 5px 0 7px; border-bottom: 1px solid var(--borde); }
   .fila.fuera { opacity: 0.6; }
-  .renglon { display: grid; grid-template-columns: 54px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .renglon { display: grid; grid-template-columns: 50px 46px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .pista { text-align: center; padding: 0 4px; }
   .decision { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 5px; }
   .estado { font-size: 12px; font-weight: 700; flex-shrink: 0; }

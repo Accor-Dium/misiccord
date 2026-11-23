@@ -26,6 +26,8 @@
 
   let lado = $state("letra"); // panel derecho en pantalla ancha
   const vista = $derived(ui.amplio ? lado : panel);
+  // La letra en el cel, como en Spotify: casi pura letra, la barra y anterior / play / siguiente. ⌄ regresa a la carátula
+  const limpio = $derived(!ui.amplio && !ui.horizontal && panel === "letra");
 
   function alternarPanel(cual) {
     if (ui.amplio) lado = cual;
@@ -155,6 +157,7 @@
 {#if ui.reproductorAbierto && c}
   <div
     class="reproductor"
+    class:limpio
     role="dialog"
     aria-label={t("Reproductor")}
     style:transform="translateY({arrastre}px)"
@@ -171,12 +174,21 @@
     <div class="velo"></div>
 
     <header>
-      <button class="redondo" onclick={cerrarReproductor} aria-label={t("Cerrar")}><Icono nombre="abajo" tam={28} /></button>
-      <div class="origen">
-        <small>{t("REPRODUCIENDO DESDE")}</small>
-        <b class="cortar">{rep.origen || t("tu música")}</b>
-      </div>
-      <button class="redondo" onclick={mas} aria-label={t("Más opciones")}><Icono nombre="mas" tam={26} /></button>
+      {#if limpio}
+        <button class="redondo" onclick={() => (panel = "portada")} aria-label={t("Volver a la carátula")}><Icono nombre="abajo" tam={28} /></button>
+        <div class="origen">
+          <b class="cortar">{c.titulo}</b>
+          <small class="cortar artista-limpio">{c.artista}</small>
+        </div>
+        <span class="hueco-boton"></span>
+      {:else}
+        <button class="redondo" onclick={cerrarReproductor} aria-label={t("Cerrar")}><Icono nombre="abajo" tam={28} /></button>
+        <div class="origen">
+          <small>{t("REPRODUCIENDO DESDE")}</small>
+          <b class="cortar">{rep.origen || t("tu música")}</b>
+        </div>
+        <button class="redondo" onclick={mas} aria-label={t("Más opciones")}><Icono nombre="mas" tam={26} /></button>
+      {/if}
     </header>
 
     <section class="centro">
@@ -196,7 +208,7 @@
             {:else if !enVideo}
               {#key c.portada}
                 <div class="tapa" in:fade={{ duration: 350 }}>
-                  <Portada url={c.portada} radio="14px" sombra objeto giro={rep.sonando} {etiqueta} />
+                  <Portada url={c.portada} radio="14px" sombra objeto giro={rep.sonando} {etiqueta} cd={c.cd} />
                 </div>
               {/key}
             {/if}
@@ -242,7 +254,7 @@
       />
       <div class="tiempos">
         <span>{tiempo(buscando ?? rep.pos)}</span>
-        {#if !c.ruta}<span class="etiqueta">{t("VISTA PREVIA")}</span>{/if}
+        {#if !c.ruta}<span class="etiqueta">{t("EN LÍNEA")}</span>{/if}
         <span>{tiempo(rep.dur || c.duracion)}</span>
       </div>
     </section>
@@ -366,6 +378,14 @@
   .redondo { position: relative; }
   .uno { position: absolute; top: 7px; right: 6px; font-size: 10px; font-weight: 800; color: var(--cian); }
   footer { display: flex; justify-content: space-between; }
+  /* Letra limpia (cel parado): fuera el título grande, el volumen, los botones de abajo, aleatorio y repetir */
+  .limpio .datos, .limpio .vol, .limpio footer, .limpio .controles > .redondo:not(.grande) { display: none; }
+  .limpio .centro { margin: 10px 0 4px; }
+  .limpio .barra { margin-top: 6px; }
+  .limpio .controles { justify-content: center; gap: 34px; margin: 8px 0 4px; }
+  .limpio .origen b { font-size: 15px; }
+  .artista-limpio { font-size: 13px !important; letter-spacing: 0 !important; }
+  .hueco-boton { width: 44px; flex-shrink: 0; }
   .vol { margin: -6px 0 14px; }
   .apagado { opacity: 0.4; }
   .girando {

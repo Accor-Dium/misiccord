@@ -46,7 +46,7 @@
     aj = { ...aj, ...cambios };
     if ("fundido" in cambios) rep.fundido = cambios.fundido;
     if ("video_ver" in cambios || "video_descargar" in cambios) aplicarAjustesVideo(aj);
-    if ("letra_traducir_a" in cambios || "letra_romanizar" in cambios) aplicarAjustesLetra(aj);
+    if (Object.keys(cambios).some((k) => k.startsWith("letra_"))) aplicarAjustesLetra(aj);
     if ("burbuja" in cambios) aplicarAjusteBurbuja(cambios.burbuja);
     if ("caratulas" in cambios) aplicarCaratulas(cambios.caratulas);
     try {
@@ -151,10 +151,31 @@
       <label class="opcion">
         <div class="texto">
           <b>{t("Romanización")}</b>
-          <small>{t("Coreano, japonés, ruso, ucraniano y griego en letras latinas, debajo del original")}</small>
+          <small>{t("Coreano, japonés, ruso, ucraniano, griego, árabe, hebreo y tailandés en letras latinas")}</small>
         </div>
         <input type="checkbox" class="interruptor" checked={aj.letra_romanizar} onchange={(e) => guardar({ letra_romanizar: e.target.checked })} />
       </label>
+      {#if aj.letra_romanizar}
+        <div class="opcion">
+          <div class="texto"><b>{t("La romanización va")}</b></div>
+          <select class="selector" value={aj.letra_rom_pos} onchange={(e) => guardar({ letra_rom_pos: e.target.value })}>
+            <option value="debajo">{t("Debajo")}</option>
+            <option value="arriba">{t("Arriba")}</option>
+            <option value="sola">{t("En lugar del original")}</option>
+          </select>
+        </div>
+      {/if}
+      <div class="opcion">
+        <div class="texto">
+          <b>{t("Fuente de la letra")}</b>
+          <small>{t("También se cambia, con el tamaño y los tiempos, en el botón Aa de la letra")}</small>
+        </div>
+        <select class="selector" value={aj.letra_fuente} onchange={(e) => guardar({ letra_fuente: e.target.value })}>
+          {#each [["app", "Misiccord"], ["serif", "Clásica"], ["maquina", "Máquina"], ["condensada", "Condensada"], ["mano", "A mano"], ["cursiva", "Cursiva"]] as [id, nombre]}
+            <option value={id}>{t(nombre)}</option>
+          {/each}
+        </select>
+      </div>
     </section>
 
     {#if !info.android}

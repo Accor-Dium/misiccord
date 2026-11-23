@@ -261,7 +261,7 @@ def buscar_albumes(nombre: str, artista: str = "", limite: int = 25) -> list[dic
 
 def album_detalle(mbid: str) -> dict:
     """Una edición con todas sus pistas."""
-    r = _get(f"{API}/release/{mbid}", {"inc": "recordings artist-credits release-groups genres tags", "fmt": "json"})
+    r = _get(f"{API}/release/{mbid}", {"inc": "recordings artist-credits release-groups genres tags labels", "fmt": "json"})
     if not r.ok:
         raise RuntimeError(f"MusicBrainz respondió {r.status_code}")
     rel = r.json()
@@ -283,6 +283,7 @@ def album_detalle(mbid: str) -> dict:
         "artista_album": _creditos(rel.get("artist-credit")), "anio": (rel.get("date") or grupo.get("first-release-date") or "")[:4],
         "genero": etiquetas[0]["name"].title() if etiquetas else "", "pistas": pistas,
         "discos": len(rel.get("media") or []) or 1,
+        "catalogo": next((x.get("catalog-number") for x in rel.get("label-info") or [] if x.get("catalog-number")), "") or "",
         "miniatura": f"https://coverartarchive.org/release/{rel.get('id')}/front-500",
     }
 
