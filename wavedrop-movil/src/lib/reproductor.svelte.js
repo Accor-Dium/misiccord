@@ -428,9 +428,26 @@ export function aplicarAjustesVideo(aj) {
   prepararVideo(rep.actual);
 }
 
+// La versión del video musical (con intro, otra duración) se cambia por su canción antes de sonar: si no, la letra
+// sincronizada se adelanta. La que no tiene canción suena como video, sin letra (c.sinAudio). Ver explorar.version_audio
+const buscandoAudio = new WeakMap();
+function versionAudio(c) {
+  if (!buscandoAudio.has(c)) {
+    buscandoAudio.set(c, py("version_audio", { artista: c.artista, titulo: c.titulo })
+      .then((r) => {
+        if (!r.id) return void (c.sinAudio = true);
+        Object.assign(c, { id: r.id, duracion: r.duracion ?? c.duracion, album: c.album || r.album, video: false,
+                           album_id: c.album_id || r.album_id, portada: c.portada || r.portada, fuente_previa: null });
+      })
+      .catch(() => (c.sinAudio = true)));
+  }
+  return buscandoAudio.get(c);
+}
+
 /** Dirección reproducible: el archivo descargado o, si es de YouTube Music, la caché o el flujo en vivo. */
 async function fuenteDe(c) {
   if (c.ruta) return src(c.ruta);
+  if (c.video && !c.sinAudio) await versionAudio(c);
   if (c.fuente_previa) return c.fuente_previa;
   const r = await py("previa", { id: c.id });
   c.fuente_previa = r.ruta ? src(r.ruta) : r.url;

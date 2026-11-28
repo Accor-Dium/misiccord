@@ -72,6 +72,7 @@ class ResultadoCancion:
     miniatura: str | None = None
     anio: str = ""
     album_id: str = ""  # el browse_id de su álbum, si se sabe (en búsquedas sí; dentro de un álbum, ya se sabe cuál)
+    video: bool = False  # es la versión del video musical (intro, otra duración): ver version_audio
 
 
 @dataclass
@@ -122,6 +123,7 @@ def _cancion(d: dict) -> ResultadoCancion | None:
         miniatura=_miniatura(d.get("thumbnails") or d.get("thumbnail")),
         anio=str(d.get("year") or ""),
         album_id=(d.get("album") or {}).get("id") or "" if isinstance(d.get("album"), dict) else "",
+        video=d.get("videoType") not in (None, "MUSIC_VIDEO_TYPE_ATV"),
     )
 
 
@@ -164,6 +166,25 @@ def buscar_id(artista: str, titulo: str) -> ResultadoCancion | None:
         if biblioteca.normalizar(r.titulo) == objetivo:
             return r
     return resultados[0] if resultados else None
+
+
+_audios: dict[str, ResultadoCancion | None] = {}
+
+
+def version_audio(artista: str, titulo: str) -> ResultadoCancion | None:
+    """La canción de estudio de un video musical. Las playlists de YouTube Music (Inicio, estados de ánimo, géneros) y la
+    radio que sale de un video traen casi todo como el video oficial (MUSIC_VIDEO_TYPE_OMV): con su intro y otra duración,
+    la letra sincronizada (hecha para la canción) se adelanta. ytmusicapi no trae la pareja ("counterpart" sale vacío), pero
+    buscarla como canción por artista y título la encuentra: mismo título y mismo artista principal, o nada."""
+    clave = f"{biblioteca.normalizar(artista)}|{biblioteca.normalizar(titulo)}"
+    if clave not in _audios:
+        ppal = biblioteca.normalizar(biblioteca.artista_principal(artista))
+        _audios[clave] = next(
+            (r for r in buscar_canciones(f"{biblioteca.artista_principal(artista)} {titulo}", limite=5)
+             if biblioteca.normalizar(r.titulo) == biblioteca.normalizar(titulo)
+             and biblioteca.normalizar(biblioteca.artista_principal(r.artista)) == ppal),
+            None)
+    return _audios[clave]
 
 
 _clips: dict[str, str | None] = {}

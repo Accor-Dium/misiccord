@@ -27,7 +27,15 @@
     const ruta = c?.ruta || null;
     const k = (ruta || c?.id) + "|" + c?.titulo;
     if (!c || (!ruta && !c.id) || k === clave) return;
+    if (!ruta && c.video && !c.sinAudio) {
+      estado = "cargando"; // todavía se busca su canción (el reproductor la cambia y entonces cambia el id)
+      return;
+    }
     clave = k;
+    if (!ruta && c.video) {
+      estado = "video"; // la letra es de la canción: con la intro del video iría adelantada
+      return;
+    }
     estado = "cargando";
     traduccion = null;
     estadoTraduccion = "";
@@ -114,6 +122,8 @@
       <p class="aviso">{t("Buscando letra…")}</p>
     {:else if estado === "instrumental"}
       <p class="aviso">♪ {t("Canción instrumental")}</p>
+    {:else if estado === "video"}
+      <p class="aviso">{t("Esta es la versión del video musical: su letra no coincidiría con lo que suena.")}</p>
     {:else if estado === "lista"}
       {#each lineas as [ms, texto], i}
         <button

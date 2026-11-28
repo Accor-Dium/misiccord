@@ -207,7 +207,7 @@ def _en_linea(r: explorar.ResultadoCancion, disco: str = "") -> dict:
     existente = _db().buscar_existente(r.artista, r.titulo, r.duracion, disco or r.album)
     return {"local": False, "id": r.video_id, "titulo": r.titulo, "artista": r.artista, "album": r.album,
             "album_id": r.album_id or None, "duracion": r.duracion, "portada": r.miniatura, "anio": r.anio,
-            "ruta": str(existente.ruta) if existente else None}
+            "ruta": str(existente.ruta) if existente else None, "video": r.video}
 
 
 def _album_local(a: biblioteca.Album) -> dict:
@@ -1200,6 +1200,15 @@ def previa(d: dict) -> dict:
     return {"url": flujo.url(d["id"])}
 
 
+def version_audio(d: dict) -> dict:
+    """La canción de estudio de un video musical ({"id": None} si no tiene): ver explorar.version_audio."""
+    r = explorar.version_audio(d.get("artista", ""), d.get("titulo", ""))
+    if not r:
+        return {"id": None}
+    return {"id": r.video_id, "duracion": r.duracion, "album": r.album, "album_id": r.album_id or None,
+            "portada": r.miniatura}
+
+
 def precargar(d: dict) -> dict:
     """Deja listas en segundo plano las canciones en pantalla para que al tocarlas suenen al instante."""
     from . import flujo
@@ -1446,6 +1455,10 @@ def descargar(d: dict) -> dict:
                 continue
         r = explorar.ResultadoCancion(c["id"], c["titulo"], c["artista"], c.get("album", ""),
                                       c.get("duracion"), c.get("portada"))
+        if c.get("video"):  # bajar la canción, no el audio del video musical (con su intro)
+            audio = explorar.version_audio(c["artista"], c["titulo"])
+            if audio:
+                r = audio
         trabajos.append(_gestor.agregar(explorar.a_entrada(r, i), d.get("coleccion") or "YouTube Music",
                                         (destino, 0) if destino else None))
     return {"trabajos": trabajos, "ya": ya + sum(t["estado"] == "existe" for t in trabajos)}
@@ -1793,7 +1806,7 @@ FUNCIONES = {
     "artista_canciones": artista_canciones, "disco_canciones": disco_canciones, "historial": historial, "categorias_mover": categorias_mover,
     "categoria_guardar": categoria_guardar, "categoria_borrar": categoria_borrar,
     "renombrar_playlist": renombrar_playlist, "portada_playlist": portada_playlist, "ordenar_playlist": ordenar_playlist,
-    "reproduccion": reproduccion, "estadisticas": estadisticas, "previa": previa, "precargar": precargar, "letra": letra,
+    "reproduccion": reproduccion, "estadisticas": estadisticas, "previa": previa, "precargar": precargar, "version_audio": version_audio, "letra": letra,
     "letra_traduccion": letra_traduccion,
     "descargar": descargar, "descargas": descargas_, "cancelar_descarga": cancelar_descarga,
     "limpiar_descargas": limpiar_descargas,

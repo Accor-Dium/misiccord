@@ -12,7 +12,7 @@ documentada abajo; si algo no está documentado, pregunta antes de "arreglarlo".
 
 ---
 
-## Estado del proyecto (al 12 de noviembre de 2026 · versión publicada: **4.3.2**)
+## Estado del proyecto (al 27 de noviembre de 2026 · versión publicada: **4.3.3**)
 
 Resumen para que no tengas que leer todo el código. Actualiza esta sección cuando publiques una versión.
 
@@ -88,6 +88,7 @@ medianos, el **menor**; detalles pequeños, el **parche**. Hasta 1.0.10 todo sub
 | 4.3.0 | (Elliot) **Android Auto completo** (Misiccord sale como app de música: navegar tu música, buscar, cola; con la app cerrada toca `ReproductorAuto`), pausa al desconectarse el coche o los audífonos, e **importar playlists** de Spotify, YouTube, YT Music, Tidal y SoundCloud como playlists de la app. |
 | 4.3.1 | (Elliot) **Agregar a playlist desde una vista previa**: en una canción que no tienes, se descarga y entra al final de esa playlist al terminar (si ya la tienes, entra de una vez). |
 | 4.3.2 | Abren los artistas cuya página trae un carrusel promocional sin título (Alan Walker decía "No encontré a…" y no salían sus canciones populares): falla de ytmusicapi que se esquiva en `explorar._cliente`. |
+| 4.3.3 | La letra ya no se adelanta: las versiones de video musical (playlists de YouTube Music, radio) se cambian por su canción al sonar y al descargar; si no tienen canción suenan sin letra y lo dicen. |
 
 ### Qué está probado y dónde
 - **En dispositivos reales** (lo probó quien administra el proyecto): app de Windows, Android en varios teléfonos (Samsung S25 Ultra, Pixel 7 Pro…),
@@ -271,6 +272,11 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
 - **Radio al tocar en Inicio y en la búsqueda** (`reproducirConRadio`): una canción de Para ti / recomendaciones / secciones / resultados de YouTube Music suena y detrás su radio de YouTube Music (50), como YouTube Music; "Reproducir todo" sigue tocando la sección.
 - **Romanización** (`romanizar.py`): también árabe, hebreo y tailandés, por tablas y aproximada (no escriben las vocales cortas y el tailandés no separa palabras); sin librerías, para que sirva en Android.
 - **Discos de YouTube Music con videos** (`explorar._solo_audio`): `get_album` trae algunas pistas como el video oficial (`MUSIC_VIDEO_TYPE_OMV`: Sugar de V dura 5:02 con su intro; la canción, 3:56). Se cambian por la pista de la lista de audio del disco (`audioPlaylistId`), que trae las mismas en el mismo orden ya como canción. Lo guardado antes de eso (`albumes_yt`, `discos`, `albumes`) se dejó de leer: ahora son `albumes_audio`, `discos_audio` y `faltantes_audio`.
+- **Versión del video musical en vez de la canción** (`explorar.version_audio`, `c.video`): las playlists de YouTube Music (Inicio, estados de ánimo, géneros)
+  traen casi todo como el video oficial (`MUSIC_VIDEO_TYPE_OMV`; en "Mellow Pop Classics", 45 de 49) y la radio que sale de un video, todo. Con su intro y otra duración la letra
+  (hecha para la canción) se adelantaba: TOMOO - Ginger, video 3:54 y canción 3:23. `_cancion` marca `video` y, al sonar (`fuenteDe` → `versionAudio`, también la
+  precarga) o al descargar (`api.descargar`), se cambia por la canción que se encuentre buscando artista + título como canción (mismo título y mismo artista principal; ~0.5 s).
+  ytmusicapi no da la pareja (`counterpart` sale vacío en `get_watch_playlist`). Si no tiene canción suena el video y `Letra` no busca letra (`c.sinAudio`, "versión del video musical").
 - **Todas las canciones de un artista** (`vistas/ArtistaCanciones.svelte`): una sola vista, como en Musicolet (tira de álbumes arriba que filtra la lista, conteos con duración, buscador fijo abajo), para los dos "Ver todas" del artista: el de "En tu biblioteca" abre `soloTuyas` (sin internet) y el de "Populares" lo tuyo con la discografía. Cada disco de la discografía se pide entero con `disco_canciones` (4 a la vez, guardado 7 días), para que Thriller salga con las suyas y Thriller 40 con las suyas aunque se repitan. Por disco salen todas las pistas como en su página (un video puede ser dos pistas: la fila lleva `claveFila`); en las otras vistas cada grabación sale una vez. La lista `songs.browseId` (`artista_canciones`) no sirve para esto: trae una versión de cada canción repartida entre ediciones (Rubber Soul Super Deluxe salía con 4 de 68); solo se usa si no hay discografía. El buscador y el orden (`misiccord_orden_artista`) van en la interfaz, sin volver a internet.
   Lo tuyo que YouTube Music no tenga se suma. Esa lista no trae año: sale de la discografía por el nombre del disco, y lo que no aparezca ahí va al final.
 - **En el artista, "Tienes 3 de 15"** cuenta discos, sin sencillos. `explorar._discografia` pide la lista completa porque `get_artist` solo trae los primeros 10.
