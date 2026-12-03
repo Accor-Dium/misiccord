@@ -1,7 +1,10 @@
 <script>
   import { t } from "../lib/idioma.svelte.js";
   import { py } from "../lib/api.js";
-  import { ui } from "../lib/estado.svelte.js";
+  import { ui, verLetraCompleta } from "../lib/estado.svelte.js";
+  import Icono from "./Icono.svelte";
+
+  let { completa = false } = $props();
   import { irA, rep } from "../lib/reproductor.svelte.js";
 
   // Letra sincronizada: resalta la línea actual y se desplaza sola; toca una línea para saltar ahí.
@@ -14,6 +17,11 @@
   let estadoTraduccion = $state(""); // "" | "cargando" | "error"
   let errorTraduccion = $state("");
   let contenedor = $state();
+  // Ajuste del tiempo de la letra de cada canción (+ = va más tarde), por si su fuente quedó corrida: se recuerda aquí
+  const LLAVE_DESFASE = "misiccord_desfase_letra";
+  let desfases = {};
+  try { desfases = JSON.parse(localStorage.getItem(LLAVE_DESFASE) || "{}"); } catch {}
+  let desfase = $state(0);
   let alto = $state(0);
   let clave = "";
 
@@ -32,6 +40,7 @@
       return;
     }
     clave = k;
+    desfase = desfases[k] ?? 0;
     if (!ruta && c.video) {
       estado = "video"; // la letra es de la canción: con la intro del video iría adelantada
       return;
@@ -79,9 +88,18 @@
     estadoTraduccion = "";
   });
 
+  function moverLetra(segundos) {
+    desfase = Math.round((desfase + segundos) * 10) / 10;
+    if (desfase) desfases[clave] = desfase;
+    else delete desfases[clave];
+    const llaves = Object.keys(desfases);
+    if (llaves.length > 500) delete desfases[llaves[0]];
+    try { localStorage.setItem(LLAVE_DESFASE, JSON.stringify(desfases)); } catch {}
+  }
+
   const actual = $derived.by(() => {
     if (!sincronizada) return -1;
-    const ms = rep.pos * 1000 + 150;
+    const ms = (rep.pos - desfase) * 1000 + 150;
     let i = -1;
     for (let j = 0; j < lineas.length; j++) {
       if (lineas[j][0] <= ms) i = j;
@@ -98,10 +116,17 @@
   });
 </script>
 
-<div class="caja">
-  {#if estado === "lista" && (info.nombre || info.romanizacion || sePuedeTraducir)}
+<div class="caja" class:completa>
+  {#if completa || (estado === "lista" && (sincronizada || info.nombre || info.romanizacion || sePuedeTraducir))}
     <div class="barra-letra">
       {#if info.nombre}<span class="idioma">{info.nombre}</span>{/if}
+      {#if sincronizada}
+        <span class="desfase" class:movida={desfase} title={t("Si la letra no va con lo que se canta")}>
+          <button onclick={() => moverLetra(-0.5)} aria-label={t("Adelantar la letra medio segundo")}>−</button>
+          <small>{desfase ? `${desfase > 0 ? "+" : ""}${desfase.toFixed(1)} s` : t("Tiempo")}</small>
+          <button onclick={() => moverLetra(0.5)} aria-label={t("Retrasar la letra medio segundo")}>+</button>
+        </span>
+      {/if}
       {#if info.romanizacion}
         <button class="interruptor" class:on={verRom} onclick={() => (verRom = !verRom)} aria-pressed={verRom}>{t("Romanización")}</button>
       {/if}
@@ -110,6 +135,10 @@
           {estadoTraduccion === "cargando" && verTrad ? t("Traduciendo…") : t("Traducción")}
         </button>
       {/if}
+      <button class="interruptor redondo-chico" onclick={() => verLetraCompleta(!completa)}
+        aria-label={completa ? t("Salir de pantalla completa") : t("Letra a pantalla completa")} title={completa ? t("Salir de pantalla completa") : t("Letra a pantalla completa")}>
+        <Icono nombre={completa ? "cerrar" : "expandir"} tam={16} />
+      </button>
     </div>
     {#if verTrad && estadoTraduccion === "error"}<p class="error-traduccion">{errorTraduccion}</p>{/if}
   {/if}
@@ -132,7 +161,7 @@
           class:actual={i === actual}
           class:pasada={sincronizada && i < actual}
           class:libre={!sincronizada}
-          onclick={() => sincronizada && irA(ms / 1000)}
+          onclick={() => sincronizada && irA(ms / 1000 + desfase)}
         >
           {texto || "♪"}
           {#if verRom && info.romanizacion?.[i]}<span class="extra rom">{info.romanizacion[i]}</span>{/if}
@@ -156,6 +185,19 @@
     background: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.7); transition: background 0.2s, color 0.2s;
   }
   .interruptor.on { background: #fff; color: #04121a; }
+  .desfase { display: inline-flex; align-items: center; height: 30px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); margin-right: auto; }
+  .idioma + .desfase { margin-right: 0; }
+  .desfase button { width: 30px; height: 30px; border-radius: 50%; font-size: 17px; font-weight: 700; color: rgba(255, 255, 255, 0.8); }
+  .desfase small { min-width: 44px; text-align: center; font-size: 12px; font-weight: 700; color: rgba(255, 255, 255, 0.6); font-variant-numeric: tabular-nums; }
+  .desfase.movida small { color: #fff; }
+  .redondo-chico { width: 30px; padding: 0; display: grid; place-items: center; }
+  /* A pantalla completa: más grande y al centro (en pantalla ancha), sobre el fondo animado */
+  .completa .linea { font-size: clamp(28px, 4.4vw, 58px); line-height: 1.25; padding: 10px 4% 10px 0; }
+  .completa .linea.libre { font-size: clamp(22px, 3vw, 38px); }
+  .completa .extra { font-size: clamp(16px, 1.8vw, 24px); }
+  @media (min-width: 900px) and (min-height: 561px) {
+    .completa .linea { text-align: center; transform-origin: center; padding: 10px 6%; }
+  }
   .error-traduccion { margin: 0 0 6px; font-size: 13px; color: rgba(255, 255, 255, 0.6); }
   .letra {
     flex: 1; min-height: 0; overflow-y: auto; padding: 0 4px; scrollbar-width: none; position: relative;

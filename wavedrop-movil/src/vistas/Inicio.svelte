@@ -4,6 +4,7 @@
   import { alEvento, py } from "../lib/api.js";
   import { abrir, abrirTarjeta, aviso, ui } from "../lib/estado.svelte.js";
   import { t } from "../lib/idioma.svelte.js";
+  import Jalon from "../componentes/Jalon.svelte";
   import { jalarParaActualizar } from "../lib/jalar.js";
   import { mantener } from "../lib/mantener.js";
   import { menuCancion } from "../lib/menuCancion.js";
@@ -115,12 +116,7 @@
 </script>
 
 <div class="vista" use:jalarParaActualizar={{ alSoltar: refrescar, estado: jalon }}>
-  {#if jalon.distancia > 0}
-    <div class="jalon" class:listo={jalon.listo} class:cargando={jalon.cargando}
-      style:transform="translateY({jalon.distancia}px) rotate({jalon.distancia * 3}deg)" style:opacity={Math.min(1, jalon.distancia / 50)}>
-      <Icono nombre="actualizar" tam={20} />
-    </div>
-  {/if}
+  <Jalon estado={jalon} />
   <div style:transform={jalon.distancia ? `translateY(${jalon.distancia * 0.35}px)` : null} class="contenido" class:suelto={!jalon.distancia}>
   <header>
     <h1 class="titulo-vista">{t("Inicio")}</h1>
@@ -312,14 +308,6 @@
   .caja-explorar:active { transform: scale(0.97); }
   .caja-explorar:hover { background: var(--borde-fuerte); }
 
-  .jalon {
-    position: absolute; z-index: 5; left: calc(50% - 20px); top: calc(var(--seguro-arriba) - 34px);
-    width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
-    background: var(--tarjeta-2); color: var(--tenue); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
-  }
-  .jalon.listo { color: var(--cian); }
-  .jalon.cargando { color: var(--cian); animation: giro 0.8s linear infinite; }
-  @keyframes giro { to { rotate: 360deg; } }
   @media (orientation: landscape) and (max-height: 560px) {
     .marcacion { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .explorar { grid-template-columns: repeat(4, minmax(0, 1fr)); }

@@ -4,7 +4,8 @@
   import { aplicarAjustesLetra, aplicarCaratulas, atras, aviso } from "../lib/estado.svelte.js";
   import { act, buscarActualizacion, instalarActualizacion, REPO } from "../lib/actualizaciones.svelte.js";
   import { getVersion } from "@tauri-apps/api/app";
-  import { aplicarAjustesVideo, rep } from "../lib/reproductor.svelte.js";
+  import { aplicarAjustesVideo, aplicarIgualarVolumen, rep } from "../lib/reproductor.svelte.js";
+  import { ACENTOS, aplicarTema, tema } from "../lib/tema.svelte.js";
   import { aplicarAjusteBurbuja } from "../lib/escritorio.svelte.js";
   import Icono from "../componentes/Icono.svelte";
   import MisDispositivos from "../componentes/MisDispositivos.svelte";
@@ -46,9 +47,11 @@
     aj = { ...aj, ...cambios };
     if ("fundido" in cambios) rep.fundido = cambios.fundido;
     if ("video_ver" in cambios || "video_descargar" in cambios) aplicarAjustesVideo(aj);
+    if ("igualar_volumen" in cambios) aplicarIgualarVolumen(cambios.igualar_volumen);
     if ("letra_traducir_a" in cambios || "letra_romanizar" in cambios) aplicarAjustesLetra(aj);
     if ("burbuja" in cambios) aplicarAjusteBurbuja(cambios.burbuja);
     if ("caratulas" in cambios) aplicarCaratulas(cambios.caratulas);
+    if ("acento" in cambios || "fondo_negro" in cambios || "fondo_late" in cambios) aplicarTema(aj);
     try {
       info = await py("guardar_ajustes", cambios);
       aj = info.ajustes;
@@ -121,6 +124,34 @@
         </div>
         <div class="muestra"><Portada url={rep.actual?.portada} icono="disco" objeto /></div>
       </div>
+      <div class="opcion">
+        <div class="texto">
+          <b>{t("Color de la app")}</b>
+          <small>{t("Botones, barras y lo que está activo. \"Portada\" toma el color de lo que suena")}</small>
+          <div class="colores">
+            {#each ACENTOS as [cod, color]}
+              <button class:activo={tema.acento === cod} class:portada={!color} style:--muestra={color}
+                onclick={() => guardar({ acento: cod })} aria-label={cod === "portada" ? t("Color de la portada") : cod} title={cod === "portada" ? t("Color de la portada") : ""}>
+                {#if !color}<Icono nombre="disco" tam={16} />{/if}
+              </button>
+            {/each}
+          </div>
+        </div>
+      </div>
+      <label class="opcion">
+        <div class="texto">
+          <b>{t("Fondo negro")}</b>
+          <small>{t("Negro puro en vez de azul noche: en pantallas OLED gasta menos batería")}</small>
+        </div>
+        <input type="checkbox" class="interruptor" checked={tema.negro} onchange={(e) => guardar({ fondo_negro: e.target.checked })} />
+      </label>
+      <label class="opcion">
+        <div class="texto">
+          <b>{t("Fondo que late con la música")}</b>
+          <small>{t("El fondo del reproductor grande sigue los golpes de la canción. En el cel puede gastar un poco más de batería")}</small>
+        </div>
+        <input type="checkbox" class="interruptor" checked={tema.late} onchange={(e) => guardar({ fondo_late: e.target.checked })} />
+      </label>
     </section>
 
     <section>
@@ -135,6 +166,13 @@
       <input class="deslizador" type="range" min="0" max="12" step="1" value={aj.fundido}
         style:--avance="{(aj.fundido / 12) * 100}%"
         oninput={(e) => (aj.fundido = +e.target.value)} onchange={(e) => guardar({ fundido: +e.target.value })} />
+      <label class="opcion">
+        <div class="texto">
+          <b>{t("Igualar volumen")}</b>
+          <small>{t("Baja las canciones que vienen más fuertes para que todas suenen parecido, como YouTube Music. Usa la medición de YouTube y el ReplayGain de tus archivos")}</small>
+        </div>
+        <input type="checkbox" class="interruptor" checked={aj.igualar_volumen !== false} onchange={(e) => guardar({ igualar_volumen: e.target.checked })} />
+      </label>
     </section>
 
     <section>
@@ -208,6 +246,17 @@
         {/each}
       {:else if info.carpeta_actual !== info.carpetas[0]?.ruta}
         <button class="restaurar" onclick={() => guardar({ carpeta: info.carpetas[0].ruta })}>{t("Volver a la carpeta por defecto")}</button>
+      {/if}
+      {#if !info.android && info.formatos}
+        <div class="opcion">
+          <div class="texto">
+            <b>{t("Formato de las descargas")}</b>
+            <small>{t("Original: el audio tal como lo da YouTube, sin perder calidad. MP3 suena en cualquier aparato, pero se vuelve a comprimir")}</small>
+          </div>
+          <select class="selector" value={aj.formato} onchange={(e) => guardar({ formato: +e.target.value, formato_elegido: true })}>
+            {#each info.formatos as nombre, i}<option value={i}>{nombre}</option>{/each}
+          </select>
+        </div>
       {/if}
       <label class="opcion">
         <div class="texto">
@@ -321,6 +370,14 @@
   .segmentos .activo { background: var(--cian); color: #04121a; }
   .segmentos.largos { margin-top: 8px; }
   .segmentos.largos button { width: auto; padding: 0 14px; }
+  .colores { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .colores button {
+    width: 34px; height: 34px; border-radius: 50%; background: var(--muestra); display: grid; place-items: center;
+    box-shadow: 0 0 0 2px var(--fondo), 0 0 0 2px transparent; transition: box-shadow 0.2s, transform 0.15s;
+  }
+  .colores button.portada { background: conic-gradient(#22d3ee, #a78bfa, #f472b6, #fbbf24, #4ade80, #22d3ee); color: #04121a; }
+  .colores button.activo { box-shadow: 0 0 0 2px var(--fondo), 0 0 0 4px var(--texto); }
+  .colores button:active { transform: scale(0.92); }
   .muestra { width: 92px; flex-shrink: 0; }
   .acerca { line-height: 1.5; font-size: 14px; }
   .ruta { font-family: ui-monospace, monospace; font-size: 12.5px; word-break: break-all; }

@@ -6,11 +6,12 @@
   import { revisarResumen } from "./lib/resumen.js";
   import { escucharEnlaces } from "./lib/enlaces.svelte.js";
   import { aplicarAjustesLetra, aplicarCaratulas, nav } from "./lib/estado.svelte.js";
+  import { aplicarTema } from "./lib/tema.svelte.js";
   import { idioma, t } from "./lib/idioma.svelte.js";
   import { jam } from "./lib/jam.svelte.js";
   import { revisarWidget } from "./lib/medios.svelte.js"; // notificación, pantalla bloqueada, relojes y teclas multimedia
   import "./lib/carrusel.js"; // carruseles con mouse: arrastrar y flechas
-  import { aplicarAjustesVideo, aplicarEcualizador, rep, restaurarSesion } from "./lib/reproductor.svelte.js";
+  import { aplicarAjustesVideo, aplicarEcualizador, aplicarIgualarVolumen, rep, restaurarSesion } from "./lib/reproductor.svelte.js";
   import { aplicarAjusteBurbuja } from "./lib/escritorio.svelte.js";
   import Avisos from "./componentes/Avisos.svelte";
   import Escaner from "./componentes/Escaner.svelte";
@@ -53,8 +54,10 @@
       const r = await py("iniciar", { idioma: idioma.actual });
       rep.fundido = r.ajustes.fundido;
       aplicarAjustesVideo(r.ajustes);
+      aplicarIgualarVolumen(r.ajustes.igualar_volumen);
       aplicarAjustesLetra(r.ajustes);
       aplicarCaratulas(r.ajustes.caratulas);
+      aplicarTema(r.ajustes);
       aplicarEcualizador(r.ajustes.eq_activo, r.ajustes.eq_bandas, r.ajustes.eq_mono);
       aplicarAjusteBurbuja(r.ajustes.burbuja);
       restaurarSesion(await py("sesion_guardada").catch(() => null));

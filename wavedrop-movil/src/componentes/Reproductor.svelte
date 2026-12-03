@@ -2,9 +2,10 @@
   import { onMount } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { alEvento, py, src, tiempo } from "../lib/api.js";
-  import { abrir, abrirAlbumDe, alternarMeGusta, aviso, cerrarReproductor, descargar, irPestana, mostrarHoja, ui, verInfo } from "../lib/estado.svelte.js";
+  import { abrir, abrirAlbumDe, alternarMeGusta, aviso, cerrarReproductor, descargar, irPestana, mostrarHoja, ui, verInfo, verLetraCompleta } from "../lib/estado.svelte.js";
+  import { tema } from "../lib/tema.svelte.js";
   import {
-    alternar, alternarAleatorio, alternarVideo, anterior, ciclarRepetir, irA, montarVideo, rep, siguiente,
+    alternar, alternarAleatorio, alternarVideo, analizadorDeAudio, anterior, ciclarRepetir, irA, montarVideo, rep, siguiente,
   } from "../lib/reproductor.svelte.js";
   import { t } from "../lib/idioma.svelte.js";
   import { menuCancion } from "../lib/menuCancion.js";
@@ -20,6 +21,41 @@
 
   // Reproductor a pantalla completa. Fondo: la portada difuminada. Desliza hacia abajo para cerrarlo.
   let panel = $state("portada"); // "portada" | "letra" | "cola"
+  let raiz = $state();
+
+  // El fondo late con los graves (20–150 Hz) de lo que suena, como el de ytm-rs: el analizador de los visualizadores.
+  // Se compara con el pico reciente para seguir los golpes y no el volumen. Solo con el reproductor abierto y sonando;
+  // escribe una variable CSS (--latido, 0–1) sin pasar por Svelte, que serían 60 cambios de estado por segundo.
+  $effect(() => {
+    if (!raiz || !tema.late || !rep.sonando) return;
+    const analizador = analizadorDeAudio();
+    const datos = new Uint8Array(analizador.frequencyBinCount);
+    const hz = analizador.context.sampleRate / analizador.fftSize;
+    const hasta = Math.max(2, Math.round(150 / hz));
+    let promedio = 0, pico = 0.05, latido = 0, cuadro;
+    const paso = () => {
+      analizador.getByteFrequencyData(datos);
+      let suma = 0;
+      for (let i = 1; i <= hasta; i++) suma += datos[i];
+      const energia = suma / (hasta * 255);
+      // Golpe = cuánto pasan los graves de su promedio del último segundo, en proporción al pico reciente
+      promedio += (energia - promedio) * 0.04;
+      pico = Math.max(pico * 0.995, energia);
+      const golpe = Math.min(1, Math.max(0, (energia - promedio * 1.04) / Math.max(0.03, pico - promedio)));
+      latido += (golpe - latido) * (golpe > latido ? 0.5 : 0.12); // sube rápido, baja despacio
+      raiz.style.setProperty("--latido", latido.toFixed(3));
+      cuadro = requestAnimationFrame(paso);
+    };
+    cuadro = requestAnimationFrame(paso);
+    return () => {
+      cancelAnimationFrame(cuadro);
+      raiz?.style.setProperty("--latido", "0");
+    };
+  });
+  // Al cerrar el reproductor sale también la letra a pantalla completa
+  $effect(() => {
+    if (!ui.reproductorAbierto && ui.letraCompleta) verLetraCompleta(false);
+  });
   let arrastre = $state(0);
   let inicioY = $state(null);
   let buscando = $state(null); // segundos mientras arrastras la barra
@@ -155,6 +191,8 @@
 {#if ui.reproductorAbierto && c}
   <div
     class="reproductor"
+    class:solo-letra={ui.letraCompleta}
+    bind:this={raiz}
     role="dialog"
     aria-label={t("Reproductor")}
     style:transform="translateY({arrastre}px)"
@@ -165,8 +203,15 @@
     ontouchend={tocarFin}
   >
     <!-- Fondo ambiental con la portada difuminada -->
+    <!-- Fondo con la portada difuminada que se mueve despacio mientras suena (como el de ytm-rs / Better Lyrics):
+         dos capas a distinto ritmo; solo se anima `transform`, así el desenfoque se dibuja una vez y no cuesta en el cel -->
     {#key c.portada}
-      <div class="ambiente" transition:fade={{ duration: 600 }} style:background-image={c.portada ? `url("${src(c.portada)}")` : "none"}></div>
+      <div class="ambiente" class:quieto={!rep.sonando} transition:fade={{ duration: 600 }}>
+        {#if c.portada}
+          <div class="capa a" style:background-image={`url("${src(c.portada)}")`}></div>
+          <div class="capa b" style:background-image={`url("${src(c.portada)}")`}></div>
+        {/if}
+      </div>
     {/key}
     <div class="velo"></div>
 
@@ -297,6 +342,10 @@
         {/if}
       </aside>
     {/if}
+
+    {#if ui.letraCompleta}
+      <div class="letra-completa" transition:fade={{ duration: 300 }}><Letra completa /></div>
+    {/if}
   </div>
 {/if}
 
@@ -307,9 +356,30 @@
     background: #0b1117; overflow: hidden; touch-action: pan-x;
   }
   .ambiente {
-    position: absolute; inset: -15%; background-size: cover; background-position: center;
-    filter: blur(70px) saturate(1.5) brightness(0.6); transform: scale(1.2); z-index: -2;
+    position: absolute; inset: 0; z-index: -2; overflow: hidden;
+    /* Solo transform y (en el velo) opacidad: un filter aquí volvería a dibujar el desenfoque de las capas en cada cuadro */
+    transform: scale(calc(1 + var(--latido, 0) * 0.07));
   }
+  .velo { opacity: calc(1 - var(--latido, 0) * 0.35); }
+  .solo-letra > :not(.ambiente, .velo, .letra-completa) { visibility: hidden; }
+  .letra-completa {
+    position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column;
+    padding: calc(var(--seguro-arriba) + 18px) max(22px, 6vw) calc(var(--seguro-abajo) + 18px);
+  }
+  .capa {
+    position: absolute; inset: -25%; background-size: cover; background-position: center;
+    filter: blur(70px) saturate(1.5) brightness(0.6); will-change: transform;
+    animation: deriva 34s ease-in-out infinite alternate;
+  }
+  .capa.b { opacity: 0.55; animation: giro 70s linear infinite; }
+  .ambiente.quieto .capa { animation-play-state: paused; }
+  @keyframes deriva {
+    0% { transform: scale(1.15) translate(-4%, -3%) rotate(-4deg); }
+    50% { transform: scale(1.35) translate(3%, 2%) rotate(6deg); }
+    100% { transform: scale(1.2) translate(-2%, 4%) rotate(-2deg); }
+  }
+  @keyframes giro { from { transform: scale(1.4) rotate(0deg); } to { transform: scale(1.4) rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .capa { animation: none; transform: scale(1.2); } }
   .velo {
     position: absolute; inset: 0; z-index: -1;
     background: linear-gradient(to bottom, rgba(10, 15, 20, 0.15), rgba(10, 15, 20, 0.35) 45%, rgba(10, 15, 20, 0.85));

@@ -1,7 +1,8 @@
 """Reproducir canciones de YouTube Music mientras se descargan (streaming).
 
 Antes la vista previa se bajaba completa y hasta entonces sonaba. Ahora:
-  1. yt-dlp solo averigua la dirección directa del audio (un par de segundos).
+  1. Se averigua la dirección directa del audio: primero pidiéndole el reproductor a YouTube como visionOS
+     (innertube.py, ~0.15 s, Opus y con el volumen medido) y si eso falla, con yt-dlp (un par de segundos).
   2. El reproductor pide http://127.0.0.1:<puerto>/flujo/<id> a este servidor local, que va trayendo
      el audio de YouTube por pedazos y se los pasa al reproductor conforme llegan: suena con el primero.
   3. Si la canción se escucha completa de corrido, lo que pasó por aquí se guarda en la caché de previas
@@ -16,11 +17,13 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import json
+
 import requests
 import yt_dlp
 
 from . import descargas as nucleo
-from . import explorar
+from . import explorar, innertube, plataforma
 
 VIGENCIA = 4 * 3600  # las direcciones de YouTube caducan a las ~6 h
 _info: dict[str, dict] = {}  # video_id -> {url, headers, tam, ext, tipo, hora}
@@ -49,19 +52,31 @@ def _resolver(video_id: str, forzar: bool = False) -> dict:
         if video_id not in _info:
             continue
     try:
-        return _extraer(video_id)
+        # Si la dirección de antes ya no sirvió (forzar), se resuelve con yt-dlp: puede que YouTube le cortó el paso a visionOS
+        return _extraer(video_id, rapido=not forzar)
     finally:
         with _candado:
             _en_curso.pop(video_id).set()
 
 
-def _extraer(clave: str) -> dict:
+def _extraer(clave: str, rapido: bool = True) -> dict:
     inicio = time.time()
     video_id = clave.removeprefix(PREFIJO_VIDEO)
     if clave.startswith(PREFIJO_VIDEO):
         return _extraer_video(clave, video_id)
+    if rapido:
+        try:
+            i = innertube.audio(video_id) | {"hora": time.time()}
+            _recordar_volumen(video_id, i["volumen_db"])
+            with _candado:
+                _info[video_id] = i
+            print(f"[flujo] {video_id} resuelto ({i['ext']}) en {time.time() - inicio:.2f} s", flush=True)
+            return i
+        except Exception as e:
+            print(f"[flujo] {video_id}: visionOS no sirvió ({str(e)[:80]}), sigue yt-dlp", flush=True)
     url = f"https://music.youtube.com/watch?v={video_id}"
-    base = {"format": "bestaudio[ext=m4a]/bestaudio", "noplaylist": True}
+    # Opus (251) antes que AAC (140): a la misma tasa (~130 kbps) suena mejor
+    base = {"format": "bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio", "noplaylist": True}
     # Camino rápido: el cliente de la app de YouTube Music da el audio sin correr el JavaScript del
     # reproductor (en el cel eso lo hace QuickJS y tarda ~10 s por canción). Si no sirve, el camino normal.
     info = None
@@ -84,11 +99,47 @@ def _extraer(clave: str) -> dict:
     ext = formato.get("ext") or "m4a"
     i = {"url": formato["url"], "headers": dict(formato.get("http_headers") or {}),
          "tam": formato.get("filesize") or formato.get("filesize_approx"), "ext": ext,
-         "tipo": "audio/mp4" if ext in ("m4a", "mp4") else f"audio/{ext}", "hora": time.time()}
+         "tipo": "audio/mp4" if ext in ("m4a", "mp4") else f"audio/{ext}", "hora": time.time(),
+         "volumen_db": volumen_db(video_id)}
     with _candado:
         _info[video_id] = i
     print(f"[flujo] {video_id} resuelto en {time.time() - inicio:.1f} s", flush=True)
     return i
+
+
+# ---------- Volumen de cada canción (ver volumen.py) ----------
+# Se guarda aparte de la dirección: una canción que ya está en la caché de previas suena sin volver a preguntar.
+
+_volumenes: dict | None = None
+
+
+def _archivo_volumenes() -> Path:
+    return plataforma.carpeta_cache() / "volumenes.json"
+
+
+def volumen_db(video_id: str) -> float | None:
+    global _volumenes
+    with _candado:
+        if _volumenes is None:
+            try:
+                _volumenes = json.loads(_archivo_volumenes().read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                _volumenes = {}
+        return _volumenes.get(video_id)
+
+
+def _recordar_volumen(video_id: str, valor: float | None) -> None:
+    if valor is None or volumen_db(video_id) == valor:
+        return
+    with _candado:
+        _volumenes[video_id] = valor
+        if len(_volumenes) > 3000:  # los más viejos fuera
+            for k in list(_volumenes)[:500]:
+                del _volumenes[k]
+        try:
+            _archivo_volumenes().write_text(json.dumps(_volumenes), encoding="utf-8")
+        except OSError:
+            pass
 
 
 def _extraer_video(clave: str, video_id: str) -> dict:

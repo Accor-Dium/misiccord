@@ -26,6 +26,30 @@ export const ui = $state({
   letra: { traducirA: "", romanizar: true }, // ajustes de las letras (se cargan al iniciar y desde Ajustes)
   caratulas: "normal", // cómo se dibujan las carátulas grandes: "normal", "cd" o "vinilo"
   reinicio: 0, // sube al tocar otra vez la pestaña en la que estás: la vista limpia su búsqueda
+  letraCompleta: false, // la letra sola y grande sobre el fondo del reproductor (Reproductor.svelte)
+});
+
+/** Letra a pantalla completa: "atrás" (o Esc) la cierra. En la PC además pone la ventana en pantalla completa. */
+export function verLetraCompleta(si) {
+  if (si === ui.letraCompleta) return;
+  if (si) {
+    ui.letraCompleta = true;
+    history.pushState({ letra: true }, "");
+    ui.alAtras = () => salirLetraCompleta();
+    if (ui.amplio) document.documentElement.requestFullscreen?.().catch(() => {});
+  } else if (ui.alAtras) {
+    history.back(); // el popstate llama alAtras
+  } else {
+    salirLetraCompleta();
+  }
+}
+
+function salirLetraCompleta() {
+  ui.letraCompleta = false;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && ui.letraCompleta && ui.amplio) verLetraCompleta(false); // Esc de la ventana
 });
 
 export function aplicarAjustesLetra(aj) {

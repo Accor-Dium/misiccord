@@ -32,6 +32,8 @@ _EN = {
     "Video de “{titulo}”": "Video for “{titulo}”",
     "Descargando “{titulo}”": "Downloading “{titulo}”",
     "Jam abierto": "Jam open",
+    "Opus · original (sin recomprimir)": "Opus · original (not re-encoded)",
+    "M4A / AAC · original (sin recomprimir)": "M4A / AAC · original (not re-encoded)",
     "Tus canciones están en el jam": "Your songs are in the jam",
     "Suenan desde este dispositivo": "They play from this device",
     "No se pudo conectar con el jam": "Couldn't connect to the jam",

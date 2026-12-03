@@ -74,7 +74,10 @@ FORMATOS = [
     Formato("mp3", "128", "MP3 · 128 kbps"),
     Formato("m4a", "256", "M4A / AAC · 256 kbps"),
     Formato("opus", "0", "Opus · original (sin recomprimir)"),
+    # El AAC tal cual lo da YouTube: FFmpegExtractAudio solo lo cambia de contenedor (mismo códec = copia, sin pérdida)
+    Formato("m4a", "0", "M4A / AAC · original (sin recomprimir)"),
 ]
+FORMATO_ORIGINAL = len(FORMATOS) - 1
 EXTENSIONES_AUDIO = {".mp3", ".m4a", ".opus"}
 
 

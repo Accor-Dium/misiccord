@@ -52,6 +52,7 @@ export const rep = $state({
   videoDisponible: false, // ajuste "ver video": si está apagado no hay interruptor ni se baja nada
   verVideo: localStorage.getItem("misiccord_ver_video") === "1", // el interruptor sobre la carátula
   videoDescargar: false, // ajuste "descargar también el video"
+  igualarVolumen: true, // ajuste "igualar volumen": cada canción trae `ajuste_db` (<= 0), ver python/wavedrop/volumen.py
   eq: { activo: false, bandas: [0, 0, 0, 0, 0], mono: false }, // ecualizador (se carga de los ajustes)
   videoEstado: "", // "" | "cargando" | "listo" | "error"
   salto: 0, // sube cada vez que se adelanta o regresa (para avisar al reloj y a la notificación)
@@ -252,8 +253,17 @@ function hacerCurvaSuave() {
   return c;
 }
 
-/** Volumen del <audio> (0–1): la parte de la ganancia que el elemento sí puede dar. */
-const base = () => Math.min(1, gananciaDe(rep.volumen));
+/** Volumen del <audio> (0–1): la parte de la ganancia que el elemento sí puede dar, con la canción igualada. */
+const base = () => Math.min(1, gananciaDe(rep.volumen)) * igualada(rep.actual);
+
+// Igualar volumen: las canciones más fuertes que -14 LUFS (casi todas las de ahora) se bajan a ese nivel, como YouTube.
+// Solo baja: el <audio> no da más de 1 y subir una callada la haría recortar.
+const igualada = (c) => (rep.igualarVolumen && c?.ajuste_db < 0 ? 10 ** (c.ajuste_db / 20) : 1);
+
+export function aplicarIgualarVolumen(si) {
+  rep.igualarVolumen = si !== false;
+  if (!fundido) el().volume = base();
+}
 
 /** Ajustes del ecualizador: prendido/apagado, los dB de cada banda (−12 a +12) y mono. */
 export function aplicarEcualizador(activo, bandas, mono = rep.eq.mono) {
@@ -446,10 +456,15 @@ function versionAudio(c) {
 
 /** Dirección reproducible: el archivo descargado o, si es de YouTube Music, la caché o el flujo en vivo. */
 async function fuenteDe(c) {
-  if (c.ruta) return src(c.ruta);
+  if (c.ruta) {
+    // Su ReplayGain (las que baja Misiccord lo traen de YouTube): un instante, y así no entra fuerte y luego baja
+    if (c.ajuste_db === undefined) c.ajuste_db = (await py("volumen_cancion", { ruta: c.ruta }).catch(() => ({}))).ajuste_db ?? null;
+    return src(c.ruta);
+  }
   if (c.video && !c.sinAudio) await versionAudio(c);
   if (c.fuente_previa) return c.fuente_previa;
   const r = await py("previa", { id: c.id });
+  c.ajuste_db = r.ajuste_db ?? null;
   c.fuente_previa = r.ruta ? src(r.ruta) : r.url;
   return c.fuente_previa;
 }

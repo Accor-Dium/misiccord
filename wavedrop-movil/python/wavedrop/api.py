@@ -20,7 +20,8 @@ from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
-from . import biblioteca, descargas, etiquetas, explorar, idioma, letras, musicbrainz, plataforma, romanizar, traduccion
+from . import (biblioteca, descargas, etiquetas, explorar, idioma, innertube, letras, musicbrainz, plataforma, romanizar,
+               traduccion, volumen)
 from .idioma import t as _t
 
 _estado = {"db": None, "emisor": None, "ajustes": None}
@@ -28,7 +29,8 @@ _candado = threading.RLock()
 
 AJUSTES_POR_DEFECTO = {
     "fundido": 6,          # segundos de fundido entre canciones (0 = sin fundido)
-    "formato": 2,          # índice en descargas.FORMATOS (solo aplica con ffmpeg, en Windows)
+    "formato": descargas.FORMATO_ORIGINAL,  # índice en descargas.FORMATOS (solo aplica con ffmpeg, en Windows)
+    "formato_elegido": False,  # lo escogió alguien en Ajustes (antes no había selector y se guardaba MP3 192 a todos)
     "musicbrainz": True,   # completar datos al descargar
     "por_artista": True,   # carpetas por artista
     "descargas_simultaneas": 2,
@@ -42,6 +44,10 @@ AJUSTES_POR_DEFECTO = {
     "eq_mono": False,      # sumar izquierda y derecha (también va por Web Audio)
     "burbuja": False,      # escritorio: burbuja flotante con controles al minimizar la ventana
     "caratulas": "normal",  # cómo se dibujan las carátulas grandes: "normal", "cd" o "vinilo"
+    "igualar_volumen": True,
+    "acento": "cian",      # color de la app: cian, violeta, rosa, rojo, ambar, verde o "portada" (el de lo que suena)
+    "fondo_negro": False,  # fondo negro puro (pantallas OLED)
+    "fondo_late": None,    # el fondo del reproductor late con la música (None = sí en la PC, no en Android: ver tema.svelte.js)  # bajar las canciones más fuertes al nivel de YouTube (-14 LUFS): ver volumen.py
 }
 
 
@@ -131,6 +137,8 @@ def _ajustes() -> dict:
             guardados = json.loads(_ruta_ajustes().read_text(encoding="utf-8"))
         except (OSError, ValueError):
             guardados = {}
+        if not guardados.get("formato_elegido"):
+            guardados.pop("formato", None)  # nadie lo eligió: el original, sin recomprimir
         _estado["ajustes"] = AJUSTES_POR_DEFECTO | guardados
     return _estado["ajustes"]
 
@@ -293,7 +301,8 @@ def _carpetas_sugeridas() -> list[dict]:
 
 def ajustes(d: dict) -> dict:
     return {"ajustes": _ajustes(), "carpeta_actual": str(plataforma.carpeta_musica()),
-            "carpetas": _carpetas_sugeridas(), "android": plataforma.es_android()}
+            "carpetas": _carpetas_sugeridas(), "android": plataforma.es_android(),
+            "formatos": [_t(f.etiqueta) for f in descargas.FORMATOS]}
 
 
 def guardar_ajustes(d: dict) -> dict:
@@ -1194,10 +1203,20 @@ def previa(d: dict) -> dict:
     guardada = next((p for p in sorted(cache.glob(f"{d['id']}.*")) if p.suffix.lower() in (".m4a", ".webm", ".opus", ".mp3")), None)
     if guardada:
         guardada.touch()
-        return {"ruta": str(guardada)}
+        return {"ruta": str(guardada), "ajuste_db": volumen.desde_youtube(flujo.volumen_db(d["id"]))}
     if d.get("completa"):
-        return {"ruta": str(explorar.previa(d["id"]))}
-    return {"url": flujo.url(d["id"])}
+        return {"ruta": str(explorar.previa(d["id"])), "ajuste_db": volumen.desde_youtube(flujo.volumen_db(d["id"]))}
+    try:
+        # Resolverla aquí trae su volumen (con visionOS es un instante); si falla, el flujo lo vuelve a intentar al sonar
+        medido = flujo._resolver(d["id"]).get("volumen_db")
+    except Exception:
+        medido = None
+    return {"url": flujo.url(d["id"]), "ajuste_db": volumen.desde_youtube(medido)}
+
+
+def volumen_cancion(d: dict) -> dict:
+    """El ajuste de volumen de una canción descargada, por su ReplayGain (ver volumen.py)."""
+    return {"ajuste_db": volumen.leer(Path(d["ruta"]))}
 
 
 def version_audio(d: dict) -> dict:
@@ -1331,7 +1350,7 @@ class _Gestor:
 
     def _bajar(self, tid: str, entrada: descargas.Entrada, coleccion: str, lugar: tuple[dict, int] | None = None):
         aj = _ajustes()
-        formato = descargas.FORMATOS[min(int(aj.get("formato", 2)), len(descargas.FORMATOS) - 1)]
+        formato = descargas.FORMATOS[min(int(aj.get("formato", descargas.FORMATO_ORIGINAL)), len(descargas.FORMATOS) - 1)]
         d = descargas.Descargador(str(plataforma.carpeta_musica()), formato, not aj.get("por_artista", True), coleccion)
         ultimo = [0.0]
 
@@ -1350,6 +1369,8 @@ class _Gestor:
                     _etiquetar_descarga(ruta, entrada)
                 except Exception:
                     pass
+            if entrada.fuente in ("youtube", "ytmusic"):  # la medición de YouTube, como ReplayGain (ver volumen.py)
+                volumen.escribir(ruta, innertube.volumen(entrada.id))
             _indexar(ruta)
             plataforma.archivo_nuevo(ruta)
             c = _db().cancion_por_ruta(ruta)
@@ -1806,7 +1827,7 @@ FUNCIONES = {
     "artista_canciones": artista_canciones, "disco_canciones": disco_canciones, "historial": historial, "categorias_mover": categorias_mover,
     "categoria_guardar": categoria_guardar, "categoria_borrar": categoria_borrar,
     "renombrar_playlist": renombrar_playlist, "portada_playlist": portada_playlist, "ordenar_playlist": ordenar_playlist,
-    "reproduccion": reproduccion, "estadisticas": estadisticas, "previa": previa, "precargar": precargar, "version_audio": version_audio, "letra": letra,
+    "reproduccion": reproduccion, "estadisticas": estadisticas, "previa": previa, "precargar": precargar, "volumen_cancion": volumen_cancion, "version_audio": version_audio, "letra": letra,
     "letra_traduccion": letra_traduccion,
     "descargar": descargar, "descargas": descargas_, "cancelar_descarga": cancelar_descarga,
     "limpiar_descargas": limpiar_descargas,

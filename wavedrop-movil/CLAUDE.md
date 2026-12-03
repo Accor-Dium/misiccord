@@ -12,7 +12,7 @@ documentada abajo; si algo no está documentado, pregunta antes de "arreglarlo".
 
 ---
 
-## Estado del proyecto (al 27 de noviembre de 2026 · versión publicada: **4.3.3**)
+## Estado del proyecto (al 3 de diciembre de 2026 · versión publicada: **4.5.0**)
 
 Resumen para que no tengas que leer todo el código. Actualiza esta sección cuando publiques una versión.
 
@@ -89,6 +89,8 @@ medianos, el **menor**; detalles pequeños, el **parche**. Hasta 1.0.10 todo sub
 | 4.3.1 | (Elliot) **Agregar a playlist desde una vista previa**: en una canción que no tienes, se descarga y entra al final de esa playlist al terminar (si ya la tienes, entra de una vez). |
 | 4.3.2 | Abren los artistas cuya página trae un carrusel promocional sin título (Alan Walker decía "No encontré a…" y no salían sus canciones populares): falla de ytmusicapi que se esquiva en `explorar._cliente`. |
 | 4.3.3 | La letra ya no se adelanta: las versiones de video musical (playlists de YouTube Music, radio) se cambian por su canción al sonar y al descargar; si no tienen canción suenan sin letra y lo dicen. |
+| 4.4.0 | Mejoras tomadas de ytm-rs: audio en línea en **Opus** por el cliente visionOS de YouTube (resuelve en ~0.2 s; yt-dlp de respaldo), **igualar volumen** como YouTube (en línea, descargas con ReplayGain y tus archivos), descargas en **calidad original** sin recomprimir (con selector en la PC), ajustar el **tiempo de la letra** por canción y **fondo animado** en el reproductor. |
+| 4.5.0 | Temas de color (seis colores o el de la portada que suena) y fondo negro para OLED, letra a pantalla completa, fondo del reproductor que late con los graves (prendido en la PC) y nuevo indicador de jalar para actualizar: pulsos en olas desde arriba. |
 
 ### Qué está probado y dónde
 - **En dispositivos reales** (lo probó quien administra el proyecto): app de Windows, Android en varios teléfonos (Samsung S25 Ultra, Pixel 7 Pro…),
@@ -156,7 +158,9 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
 | `plataforma.py` | Rutas por plataforma (`carpeta_datos/musica/cache`), `es_android()`, herramientas (`ffmpeg`, `deno`), `lib_nativa()` (ejecutables del APK), `archivo_nuevo()` (avisa a MediaStore). |
 | `descargas.py` | yt-dlp: leer playlists/links (incluye Spotify y Tidal por scraping de su página embed), `Descargador`, `extraer()` con **respaldo de clientes** si YouTube pide "confirm you're not a bot", reintento si `descargados.txt` bloquea una canción borrada. Sin ffmpeg (Android) etiqueta con mutagen. |
 | `explorar.py` | ytmusicapi: búsqueda, álbum, artista, radio, recomendaciones (caché 6 h), `previa()` (descarga completa a caché: **solo respaldo**). |
-| `flujo.py` | **Streaming progresivo** de canciones que no tienes: servidor local `127.0.0.1:<puerto>/flujo/<id>?t=<token>` que pasa el audio de YouTube por pedazos (soporta Range) y lo guarda en caché si se escucha completo. Camino rápido con cliente `android_music` sin JS; precarga en segundo plano. `servir()` lo reutiliza el jam. |
+| `flujo.py` | **Streaming progresivo** de canciones que no tienes: servidor local `127.0.0.1:<puerto>/flujo/<id>?t=<token>` que pasa el audio de YouTube por pedazos (soporta Range) y lo guarda en caché si se escucha completo. Resuelve primero con `innertube.py` (~0.2 s, Opus) y de respaldo yt-dlp con `android_music`; precarga en segundo plano. `servir()` lo reutiliza el jam. |
+| `innertube.py` | El reproductor de YouTube pedido directo como cliente **visionOS** (sin yt-dlp, firma ni token): dirección del Opus 251 (o AAC 140) y el **volumen medido** de la canción (`loudnessDb`). |
+| `volumen.py` | **Igualar volumen**: de la medición de YouTube o del ReplayGain/R128 del archivo sale `ajuste_db` (<= 0); al descargar de YouTube se guarda como ReplayGain. |
 | `biblioteca.py` | SQLite: canciones, carpetas, playlists, historial (`eventos`). Álbumes por álbum+artista del álbum. `buscar_existente()` para no descargar dos veces. |
 | `jam.py` | Servidor HTTP del jam (solo librería estándar): sala, cola, votos, reacciones, sincronía por reloj, SSE `/eventos` (red local) y sondeo largo `/esperar` (internet), subir canciones de invitados, descubrimiento UDP. |
 | `sincronizar.py` | **Mis dispositivos**: vincular (Diffie-Hellman con el código), anunciarse/escuchar por UDP 47475, servidor HTTP 47500–47509 con peticiones y respuestas firmadas (HMAC), qué cambió (`refrescar`), fusionar (gana lo más reciente) y copiar canciones. |
@@ -180,7 +184,7 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
   `lib/enlaces.svelte.js` (links de jam: deep link `misiccord://` y la página `https`) ·
   `lib/eliminar.js` (borrar canciones con confirmación) · `lib/actualizaciones.svelte.js` · `lib/aBody.js` ·
   `lib/idioma.svelte.js` (`t()`, idioma del dispositivo o el elegido) + `lib/textos/en.js` (traducción al inglés) ·
-  `lib/menuCancion.js` (el menú de una canción) · `lib/compartir.js` (compartir/exportar) · `lib/jalar.js` (jalar para actualizar) ·
+  `lib/menuCancion.js` (el menú de una canción) · `lib/compartir.js` (compartir/exportar) · `lib/jalar.js` (jalar para actualizar; lo que se ve es `componentes/Jalon.svelte`) ·
   `lib/escritorio.svelte.js` (lo que suena para la burbuja y la barra de tareas, y sus órdenes) ·
   `lib/sincronizacion.svelte.js` (estado de Mis dispositivos y el link `misiccord://vincular`) · `lib/qr.js` (leer un QR con la cámara: Jams y Mis dispositivos; lo que se ve lo dibuja `componentes/Escaner.svelte`).
 - `vistas/`: `Inicio` (con el buscador en vivo `componentes/Buscador.svelte`), `Explorar`, `Biblioteca` (selección para compartir o borrar), `Album`
@@ -224,8 +228,21 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
 - **Python 3.14 + Chaquopy 17.2** y **solo ABIs arm64/x86_64** (Chaquopy no compila 3.14 para armeabi-v7a).
 - **`yt-dlp>=2026.10.26` + `yt-dlp-ejs`**, nunca `yt-dlp[default]` (pip resolvía una versión de 2021).
 - **QuickJS en Android, deno en Windows** como motor de JS de yt-dlp (`plataforma.js_runtimes`). En Android no hay ffmpeg: se baja m4a/opus tal cual.
-- **Cliente `android_music` sin JS** como primer intento en `flujo.py`: en el cel el JS por QuickJS tarda ~10 s por canción. Saltarse la página
+- **Audio en línea: visionOS primero, yt-dlp de respaldo** (`flujo._extraer`). `innertube.audio` pide el reproductor como visionOS (el mismo cliente
+  que yt-dlp llama `visionos`; idea tomada de ytm-rs): direcciones sin firma ni token que YouTube sirve por rangos completas, en ~0.2 s (yt-dlp ~2 s; en el cel más).
+  Necesita un `visitorData` (`/visitor_id`, se guarda 6 h): sin él responde LOGIN_REQUIRED. Si falla, o si una dirección suya deja de servir (403 al pedir otro
+  rango: `_pedir` reintenta con `forzar` y entonces va sin visionOS), sigue yt-dlp. ytm-rs avisa que en algunas redes YouTube corta los archivos de este cliente a 1 MiB.
+- **Opus 251 antes que AAC 140** al escuchar en línea (también por yt-dlp): ~135 kbps contra ~130, y Opus suena mejor a la misma tasa. Los `<audio>` de Chromium,
+  WebView2 y el WebView de Android tocan WebM/Opus; la caché de previas guarda `.webm`.
+- **Cliente `android_music` sin JS** como respaldo en `flujo.py`: en el cel el JS por QuickJS tarda ~10 s por canción. Saltarse la página
   (`player_skip=webpage`) **provoca** "confirm you're not a bot": no lo actives.
+- **Igualar volumen** (ajuste `igualar_volumen`, prendido; `volumen.py`, `reproductor.svelte.js` → `igualada`): como YouTube, lo que está por encima de -14 LUFS
+  se baja a ese nivel (Ginger de TOMOO, +5.4 dB: suena al 54 %). Solo baja, nunca sube. En línea, `previa` resuelve la canción y trae `ajuste_db` (guardado por id en
+  `cache/volumenes.json` para las previas en caché); una descargada lo lee de su ReplayGain (`volumen_cancion`, al tocarla). Lo que se baja de YouTube/YT Music guarda la
+  medición como ReplayGain (`replaygain_track_gain`, referencia -18 LUFS: +4 dB de diferencia); lo de Spotify y Tidal no (no se sabe su id de YouTube). Va en el
+  `volume` del `<audio>` (`base()`), así que no arma Web Audio. El jam y `ReproductorAuto` (Android Auto con la app cerrada) todavía no lo usan.
+- **Letras de ytm-rs que no se usan**: su fuente principal (la API de Better Lyrics) pide pasar un Turnstile de Cloudflare (verificación anti-bots): no se hace aquí.
+  Unison (comunitaria, GET por id de video) casi no tiene canciones (TOMOO, Maroon 5, Mark Ronson: 404) y NetEase es un servicio chino que ellos traen apagado.
 - **Canciones de un invitado en un jam (`api.jam_mandar`)**: en la red local **no se copian al anfitrión**. El invitado las sirve desde su
   dispositivo (`jam.compartir`: servidor propio en 47510–47519, `/pista/<token>` y `/portada/<token>`, el token es el permiso) y el anfitrión
   las reenvía por `/audio/<pid>` con Range (`_reenviar`); antes de aceptarla comprueba que alcanza al invitado (`_alcanzar_invitado`, 3 s).
@@ -250,6 +267,27 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
   Antes el video saltaba solo y, como en un clip transmitido el salto tarda 1–2 s, llegaba tarde y volvía a saltar sin alcanzar nunca al audio. Diferencias de menos de 0.5 s
   se corrigen con `playbackRate` del video (±10 %). Mientras espera, `rep.sonando` sigue diciendo lo que quiere el usuario (la pausa de esperar no cuenta como pausa) y `rep.cargando` muestra el círculo.
   `buscar_video` elige el clip con la duración más parecida a la canción: uno con intro empezaría desfasado aunque la sincronía sea perfecta.
+- **Tiempo de la letra** (`Letra.svelte`, `moverLetra`): − y + en la barra de la letra la mueven de medio en medio segundo (+ = más tarde) si su fuente
+  quedó corrida; se recuerda por canción en `localStorage` (`misiccord_desfase_letra`, por la misma clave ruta-o-id + título; hasta 500). La letra ya va 150 ms
+  adelantada a propósito (como ytm-rs/Better Lyrics) para que la línea se ilumine justo al cantarse.
+- **Fondo del reproductor grande** (`.ambiente` en `Reproductor.svelte`): dos capas de la portada difuminada que se mueven a distinto ritmo (idea del Kawarp de
+  ytm-rs, ahí es un shader). Solo se anima `transform` con el `filter` en cada capa: si el desenfoque estuviera en el padre se volvería a dibujar en cada cuadro
+  y en el cel se notaría. Se detiene en pausa y con "reducir movimiento".
+- **Temas** (`lib/tema.svelte.js`, ajustes `acento`, `fondo_negro`, `fondo_late`): el color de acento de toda la app es la variable `--cian` de `app.css`
+  (aunque se llame así puede ser violeta, rosa…): `tema.svelte.js` la cambia en `<html>`. Si agregas un color de acento, usa `var(--cian)`, no el hex. El texto
+  encima del acento va oscuro (`#04121a`): los acentos son claros a propósito. "portada" toma el color más vivo de la carátula de lo que suena (`acentoDe` en
+  `colorPortada.svelte.js`: por tono, saturado y con muchos píxeles, aclarado a 66 %); si es gris o no se puede leer (CORS), cian. Fondo negro cambia `--fondo`,
+  `--panel`, `--tarjeta`, `--tarjeta-2` y `--borde`.
+- **Fondo que late** (`Reproductor.svelte`, `--latido`): los graves (20–150 Hz) del analizador de los visualizadores contra su promedio del último segundo;
+  la variable se escribe directo en el elemento (no estado de Svelte: 60 veces por segundo) y solo mueve `transform` del fondo y la opacidad del velo.
+  Arma Web Audio como los visualizadores: por eso en Android viene apagado (ver "Ecualizador (Web Audio)").
+- **Jalar para actualizar** (`lib/jalar.js` + `componentes/Jalon.svelte`): el indicador son ondas que nacen del borde de arriba del dispositivo (`position: fixed`,
+  no dentro de la vista): al jalar crecen con lo que llevas (`--p`), al pasar el umbral se marcan y mientras carga salen solas una tras otra. Usan `var(--cian)`, así siguen el tema.
+- **Letra a pantalla completa** (`ui.letraCompleta`, `verLetraCompleta`): botón en la barra de la letra; esconde todo el reproductor menos el fondo y pone otra
+  `Letra completa` encima, grande. Entra al historial (`ui.alAtras`), así "atrás" de Android y Esc la cierran; en la PC además usa la pantalla completa del navegador.
+- **Formato de las descargas** (ajuste `formato`, solo PC: en Android no hay ffmpeg y siempre es el original): antes no había selector y todo se guardaba en MP3 192
+  (recomprimir el AAC/Opus de YouTube solo pierde). Ahora el predeterminado es `FORMATO_ORIGINAL` (M4A sin recomprimir: mismo códec, ffmpeg solo lo copia) y hay
+  selector en Ajustes → Descargas. `formato_elegido` dice si alguien lo escogió; si no, `_ajustes` ignora el 2 guardado de antes.
 - **Letra (`Letra.svelte`)**: el espacio arriba y abajo de la letra son divs medidos en px con el alto real de la caja. Con `padding` en vh la caja
   crecía más que su lugar y en el cel tapaba la barra para adelantar (tocabas una línea en vez de la barra). Y `scrollTo` en la caja, no `scrollIntoView`
   (ese movía al reproductor entero).

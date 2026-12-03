@@ -1,6 +1,23 @@
 // Traducción al inglés. Clave: el texto en español tal cual está en el código (con sus {datos}).
 // Lo que no esté aquí sale en español. Para otro idioma: copia este archivo y agrégalo en idioma.svelte.js.
 export const en = {
+  "Color de la app": "App color",
+  "Botones, barras y lo que está activo. \"Portada\" toma el color de lo que suena": "Buttons, bars and whatever is on. \"Cover\" takes the color of what's playing",
+  "Color de la portada": "Cover color",
+  "Fondo negro": "Black background",
+  "Negro puro en vez de azul noche: en pantallas OLED gasta menos batería": "Pure black instead of night blue: uses less battery on OLED screens",
+  "Fondo que late con la música": "Background that pulses with the music",
+  "El fondo del reproductor grande sigue los golpes de la canción. En el cel puede gastar un poco más de batería": "The big player's background follows the song's beat. On phones it may use a bit more battery",
+  "Letra a pantalla completa": "Full-screen lyrics",
+  "Salir de pantalla completa": "Exit full screen",
+  "Formato de las descargas": "Download format",
+  "Original: el audio tal como lo da YouTube, sin perder calidad. MP3 suena en cualquier aparato, pero se vuelve a comprimir": "Original: the audio exactly as YouTube gives it, with no quality loss. MP3 plays on any device, but it's compressed again",
+  "Si la letra no va con lo que se canta": "If the lyrics don't match what's being sung",
+  "Adelantar la letra medio segundo": "Move the lyrics half a second earlier",
+  "Retrasar la letra medio segundo": "Move the lyrics half a second later",
+  "Tiempo": "Timing",
+  "Igualar volumen": "Normalize volume",
+  "Baja las canciones que vienen más fuertes para que todas suenen parecido, como YouTube Music. Usa la medición de YouTube y el ReplayGain de tus archivos": "Turns down songs that are louder so they all play at a similar level, like YouTube Music. Uses YouTube's measurement and your files' ReplayGain",
   "Esta es la versión del video musical: su letra no coincidiría con lo que suena.": "This is the music video version: its lyrics wouldn't match what's playing.",
   "Falta el permiso Dispositivos cercanos": "The Nearby devices permission is missing",
   "Automático (del dispositivo)": "Automatic (device language)",
