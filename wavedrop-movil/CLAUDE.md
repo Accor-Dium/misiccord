@@ -12,7 +12,7 @@ documentada abajo; si algo no está documentado, pregunta antes de "arreglarlo".
 
 ---
 
-## Estado del proyecto (al 3 de diciembre de 2026 · versión publicada: **4.5.0**)
+## Estado del proyecto (al 3 de diciembre de 2026 · versión publicada: **4.5.1**)
 
 Resumen para que no tengas que leer todo el código. Actualiza esta sección cuando publiques una versión.
 
@@ -91,6 +91,7 @@ medianos, el **menor**; detalles pequeños, el **parche**. Hasta 1.0.10 todo sub
 | 4.3.3 | La letra ya no se adelanta: las versiones de video musical (playlists de YouTube Music, radio) se cambian por su canción al sonar y al descargar; si no tienen canción suenan sin letra y lo dicen. |
 | 4.4.0 | Mejoras tomadas de ytm-rs: audio en línea en **Opus** por el cliente visionOS de YouTube (resuelve en ~0.2 s; yt-dlp de respaldo), **igualar volumen** como YouTube (en línea, descargas con ReplayGain y tus archivos), descargas en **calidad original** sin recomprimir (con selector en la PC), ajustar el **tiempo de la letra** por canción y **fondo animado** en el reproductor. |
 | 4.5.0 | Temas de color (seis colores o el de la portada que suena) y fondo negro para OLED, letra a pantalla completa, fondo del reproductor que late con los graves (prendido en la PC) y nuevo indicador de jalar para actualizar: pulsos en olas desde arriba. |
+| 4.5.1 | Cel: al cambiar de sección ya no se encima el contenido sobre el mini reproductor y la barra, y el cambio es más ligero (sin la animación de "foto" de pantalla, fundido corto); barras sin vidrio. La barra de pestañas sigue el fondo negro. |
 
 ### Qué está probado y dónde
 - **En dispositivos reales** (lo probó quien administra el proyecto): app de Windows, Android en varios teléfonos (Samsung S25 Ultra, Pixel 7 Pro…),
@@ -255,6 +256,16 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
 - **`allow_reuse_address = False` en Windows** (`jam.py`): si no, dos jams comparten puerto y se roban conexiones.
 - **Reglas R8 de `misiccord.pro`** (ML Kit, CameraX, Firebase components): sin ellas, en release el escáner QR cierra la app con el primer cuadro.
 - **`use:aBody`** en ventanas/barras flotantes: `<main>` tiene `view-transition-name` (crea su propia capa) y nada adentro puede quedar encima de la barra.
+- **Capas al cambiar de vista** (`app.css`): durante la animación (View Transitions) el navegador pinta `<main>` (`contenido`) en una capa encima de
+  todo lo que no tenga nombre propio. Por eso la barra de pestañas, el mini reproductor y los avisos llevan `view-transition-name` (`navegacion`, `mini`,
+  `avisos`) y no se animan: si no, en el cel la vista nueva se encimaba sobre el mini reproductor mientras cambiabas de sección. Algo nuevo que flote
+  sobre `<main>` (fijo, fuera de él) necesita lo mismo.
+- **Cambiar de vista en el cel sin View Transitions** (`estado.transicion`): solo en pantalla ancha (`ui.amplio`). En el cel la animación congelaba la pantalla
+  mientras le tomaba la "foto" a toda la vista y armaba la nueva en el mismo cuadro (Inicio: ~1,600 elementos y 133 portadas, ~30 ms en la PC, varias veces más en
+  un cel), y se sentía lento. Ahí la vista nueva se arma con `flushSync` y aparece con un fundido de opacidad de 170 ms (`animate`); no le pongas `transform`:
+  lo `position: fixed` de adentro (índice A–Z, barra de selección, `Jalon`) se movería con ella.
+- **Sin vidrio en el cel** (`@media (pointer: coarse)` en `Navegacion` y `MiniReproductor`): `backdrop-filter` en barras que siempre están en pantalla obliga a
+  redibujar el desenfoque con cada scroll; casi opacas se ven igual. La barra de pestañas usa `var(--fondo)` (sigue al fondo negro del tema).
 - **Plugins con `#[cfg(desktop)]` / `#[cfg(mobile)]`** en `lib.rs` (updater y single-instance solo escritorio; barcode solo móvil) y permisos en la capability de su plataforma.
 - **Borrar = de todos lados** (`api.eliminar_canciones`): archivo, biblioteca, playlists, historial, cola (y su `sesion.json`, por `olvidarRutas`), jam, MediaStore y carpetas vacías. Si agregas otro lugar donde
   viva una canción, agrégalo ahí también.

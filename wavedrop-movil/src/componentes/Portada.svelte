@@ -34,7 +34,7 @@
   <div class="arte">
     {#if imagen && !fallo}
       {#key intentos}
-        <img src={imagen} alt="" loading="lazy" class:cargada onload={() => (cargada = true)} onerror={alFallar} />
+        <img src={imagen} alt="" loading="lazy" decoding="async" class:cargada onload={() => (cargada = true)} onerror={alFallar} />
       {/key}
     {/if}
     {#if !imagen || fallo || !cargada}

@@ -134,6 +134,13 @@ img { display: block; }
 }
 
 /* ---------- Transiciones entre vistas (View Transitions API) ---------- */
+/* Al cambiar de vista el navegador pinta <main> (contenido) en una capa encima de la página: lo que flota sobre él (barra de
+   pestañas, mini reproductor, avisos) también lleva su nombre para tener capa propia, que va encima por venir después.
+   Sin eso, en el cel la vista nueva tapaba el mini reproductor durante la animación. No se animan: se quedan quietas. */
+::view-transition-old(navegacion), ::view-transition-new(navegacion),
+::view-transition-old(mini), ::view-transition-new(mini),
+::view-transition-old(avisos), ::view-transition-new(avisos) { animation: none; }
+::view-transition-old(navegacion), ::view-transition-old(mini), ::view-transition-old(avisos) { display: none; }
 ::view-transition-old(contenido), ::view-transition-new(contenido) {
   animation-duration: 0.32s; animation-timing-function: var(--curva);
 }

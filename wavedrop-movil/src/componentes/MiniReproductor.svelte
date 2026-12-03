@@ -76,10 +76,11 @@
 
 <style>
   .mini {
-    position: fixed; z-index: 31; left: 10px; right: 10px;
+    position: fixed; z-index: 31; left: 10px; right: 10px; view-transition-name: mini; /* ver app.css: encima al cambiar de vista */
     bottom: calc(var(--nav) + var(--seguro-abajo) + 6px); height: var(--mini);
     display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border-radius: 18px;
     background: rgba(28, 42, 53, 0.92); backdrop-filter: blur(22px);
+    /* (en el cel sin vidrio: ver abajo) */
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); overflow: hidden;
   }
   .mini.jam { background: linear-gradient(100deg, rgba(14, 60, 72, 0.95), rgba(40, 36, 70, 0.95)); border: 1px solid rgba(34, 211, 238, 0.25); }
@@ -120,4 +121,8 @@
     border-top-color: #04121a; animation: giro 0.8s linear infinite;
   }
   @keyframes giro { to { transform: rotate(360deg); } }
+  /* En pantallas táctiles sin vidrio (se redibujaba con cada scroll y cambio de vista); casi opaco, se ve igual */
+  @media (pointer: coarse) {
+    .mini { backdrop-filter: none; background: rgb(28, 42, 53); }
+  }
 </style>

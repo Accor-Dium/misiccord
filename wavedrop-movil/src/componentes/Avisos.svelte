@@ -29,7 +29,7 @@
 
 <style>
   .avisos {
-    position: fixed; z-index: 80; left: 12px; right: 12px;
+    position: fixed; z-index: 80; left: 12px; right: 12px; view-transition-name: avisos; /* ver app.css */
     bottom: calc(var(--nav) + var(--seguro-abajo) + 10px);
     display: flex; flex-direction: column-reverse; align-items: center; gap: 8px; pointer-events: none;
   }

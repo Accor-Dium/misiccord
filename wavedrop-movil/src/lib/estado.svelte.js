@@ -75,14 +75,23 @@ pantallaHorizontal.addEventListener("change", (e) => (ui.horizontal = e.matches)
 
 export const descargas = $state({ trabajos: {} });
 
-/** Cambia el DOM con una animación suave (View Transitions); si el navegador no la tiene, sin animación. */
+const sinMovimiento = matchMedia("(prefers-reduced-motion: reduce)");
+
+/**
+ * Cambia de vista con una animación suave. En escritorio, View Transitions (la vieja sale y la nueva entra deslizándose).
+ * En el cel no: congela la pantalla mientras le toma una "foto" a toda la vista y arma la nueva en ese mismo cuadro, y en el
+ * WebView de Android eso se sentía lento y trabado. Ahí la nueva se arma de inmediato y aparece con un fundido corto, solo
+ * de opacidad: un transform haría que lo `position: fixed` de la vista (índice A–Z, barras) se moviera con ella.
+ */
 function transicion(cambio, direccion) {
   document.documentElement.dataset.dir = direccion;
-  if (!document.startViewTransition) {
-    cambio();
+  if (document.startViewTransition && ui.amplio) {
+    document.startViewTransition(() => flushSync(cambio));
     return;
   }
-  document.startViewTransition(() => flushSync(cambio));
+  flushSync(cambio);
+  if (sinMovimiento.matches) return;
+  document.querySelector("main")?.firstElementChild?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 170, easing: "ease-out" });
 }
 
 // La raíz de cada pestaña: al volver a ella sigue como la dejaste (lista, filtro, búsqueda y scroll)

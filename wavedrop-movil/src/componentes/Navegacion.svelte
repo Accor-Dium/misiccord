@@ -37,11 +37,15 @@
 
 <style>
   .barra {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; view-transition-name: navegacion; /* ver app.css */
     height: calc(64px + var(--seguro-abajo)); padding: 0 8px var(--seguro-abajo);
     display: flex; justify-content: space-around; align-items: center;
-    background: linear-gradient(to top, rgba(10, 15, 20, 1) 55%, rgba(10, 15, 20, 0.85));
+    background: linear-gradient(to top, var(--fondo) 55%, color-mix(in srgb, var(--fondo) 85%, transparent));
     backdrop-filter: blur(18px);
+  }
+  /* En pantallas táctiles (el cel) sin vidrio: el desenfoque de lo de atrás se redibuja con cada scroll y cada cambio de vista */
+  @media (pointer: coarse) {
+    .barra { backdrop-filter: none; background: linear-gradient(to top, var(--fondo) 55%, color-mix(in srgb, var(--fondo) 96%, transparent)); }
   }
   .marca, .texto { display: none; }
   .boton { position: relative; flex: 1; height: 100%; display: grid; place-items: center; color: var(--tenue); }
