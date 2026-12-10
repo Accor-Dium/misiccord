@@ -891,6 +891,8 @@
     position: sticky; top: var(--arriba, 0px); z-index: 2; background: var(--fondo); padding: 10px 0 4px; margin-top: 4px;
     font-size: 15px; font-weight: 800; color: var(--cian); transition: top 0.25s var(--curva);
   }
+  /* Con el acabado de cristal la luz de fondo se ve detrás: el color liso se notaba como una franja */
+  :global(html.cristal) .cabecera, :global(html.cristal) .grupo { background: color-mix(in srgb, var(--fondo) 86%, transparent); }
   .ancla { display: block; height: 0; scroll-margin-top: var(--arriba, 0px); }
   .contador { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .columnas { display: inline-flex; align-items: center; gap: 2px; height: 34px; padding: 0 3px; border-radius: 999px; background: var(--tarjeta); flex-shrink: 0; }

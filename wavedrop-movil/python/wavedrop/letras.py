@@ -17,6 +17,8 @@ CABECERAS = {"User-Agent": "Misiccord/2.1 ( app de escritorio local )"}
 
 _MARCA = re.compile(r"\[(\d+):(\d+(?:[.:]\d+)?)\]")
 _OFFSET = re.compile(r"\[offset:\s*([+-]?\d+)\]", re.I)
+# LRC "mejorado" (A2): marcas por palabra dentro de la línea, <mm:ss.xx>palabra. Algunas letras de LRCLIB las traen
+_PALABRA = re.compile(r"<(\d+):(\d+(?:[.:]\d+)?)>")
 # Lo que YouTube suele agregar al título y que estorba para buscar la letra
 _RUIDO = re.compile(
     r"\s*[\(\[][^\)\]]*(official|oficial|video|vídeo|audio|lyric|letra|visualizer|hd|4k|mv|remaster)[^\)\]]*[\)\]]",
@@ -29,10 +31,40 @@ class Letra:
     tipo: str  # "sincronizada", "simple", "instrumental" o "ninguna"
     lineas: list[tuple[int | None, str]] = field(default_factory=list)  # (milisegundo, texto)
     fuente: str = ""  # "archivo", "LRCLIB" o "YouTube Music"
+    # Por línea: None o [(ms, texto)] de cada pedazo cantado, si la letra trae tiempo por palabra
+    palabras: list = field(default_factory=list)
+
+
+def _ms(minutos: str, segundos: str) -> int:
+    return int((int(minutos) * 60 + float(segundos.replace(":", "."))) * 1000)
+
+
+def _palabras(contenido: str, desfase: int) -> tuple[str, list | None]:
+    """El texto de la línea sin las marcas <mm:ss.xx> y sus pedazos con tiempo (None si no trae)."""
+    marcas = list(_PALABRA.finditer(contenido))
+    if not marcas:
+        return contenido, None
+    pedazos = []
+    for i, m in enumerate(marcas):
+        fin = marcas[i + 1].start() if i + 1 < len(marcas) else len(contenido)
+        trozo = contenido[m.end():fin]
+        if trozo.strip():
+            pedazos.append((max(_ms(m.group(1), m.group(2)) - desfase, 0), trozo))
+        elif pedazos and i == len(marcas) - 1:
+            pedazos.append((max(_ms(m.group(1), m.group(2)) - desfase, 0), ""))  # la última marca sola: donde termina lo cantado
+        elif pedazos:
+            pedazos[-1] = (pedazos[-1][0], pedazos[-1][1] + trozo)
+    texto = _PALABRA.sub("", contenido)
+    return re.sub(r"\s+", " ", texto).strip(), pedazos or None
 
 
 def parsear_lrc(texto: str) -> list[tuple[int | None, str]]:
     """Convierte un LRC en [(ms, línea)]. Si no trae marcas de tiempo, ms es None."""
+    return [(ms, t) for ms, t, _ in parsear_lrc_palabras(texto)]
+
+
+def parsear_lrc_palabras(texto: str) -> list[tuple[int | None, str, list | None]]:
+    """Como parsear_lrc, con los tiempos por palabra de cada línea (o None)."""
     desfase = 0
     m = _OFFSET.search(texto)
     if m:
@@ -40,14 +72,14 @@ def parsear_lrc(texto: str) -> list[tuple[int | None, str]]:
     lineas = []
     for cruda in texto.splitlines():
         marcas = _MARCA.findall(cruda)
-        contenido = _MARCA.sub("", cruda).strip()
+        contenido, palabras = _palabras(_MARCA.sub("", cruda).strip(), desfase)
         if marcas:
             for minutos, segundos in marcas:
-                ms = int((int(minutos) * 60 + float(segundos.replace(":", "."))) * 1000) - desfase
-                lineas.append((max(ms, 0), contenido))
+                ms = _ms(minutos, segundos) - desfase
+                lineas.append((max(ms, 0), contenido, palabras if len(marcas) == 1 else None))
         elif not re.match(r"^\[[a-z]+:.*\]$", cruda.strip(), re.I):  # ignora [ar:], [ti:], etc.
-            lineas.append((None, cruda.strip()))
-    if any(ms is not None for ms, _ in lineas):
+            lineas.append((None, _PALABRA.sub("", cruda).strip(), None))
+    if any(l[0] is not None for l in lineas):
         lineas = sorted((l for l in lineas if l[0] is not None), key=lambda l: l[0])
     else:
         # Letra sin tiempos: quitar líneas vacías del principio y del final
@@ -59,10 +91,12 @@ def parsear_lrc(texto: str) -> list[tuple[int | None, str]]:
 
 
 def _desde_texto(texto: str, fuente: str) -> Letra:
-    lineas = parsear_lrc(texto)
-    if not lineas:
+    completas = parsear_lrc_palabras(texto)
+    if not completas:
         return Letra("ninguna")
-    return Letra("sincronizada" if lineas[0][0] is not None else "simple", lineas, fuente)
+    lineas = [(ms, t) for ms, t, _ in completas]
+    palabras = [p for _, _, p in completas] if any(p for _, _, p in completas) else []
+    return Letra("sincronizada" if lineas[0][0] is not None else "simple", lineas, fuente, palabras)
 
 
 def limpiar_titulo(titulo: str, artista: str) -> str:

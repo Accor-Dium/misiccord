@@ -12,7 +12,7 @@ documentada abajo; si algo no está documentado, pregunta antes de "arreglarlo".
 
 ---
 
-## Estado del proyecto (al 3 de diciembre de 2026 · versión publicada: **4.5.1**)
+## Estado del proyecto (al 10 de diciembre de 2026 · versión publicada: **4.6.0**)
 
 Resumen para que no tengas que leer todo el código. Actualiza esta sección cuando publiques una versión.
 
@@ -92,6 +92,7 @@ medianos, el **menor**; detalles pequeños, el **parche**. Hasta 1.0.10 todo sub
 | 4.4.0 | Mejoras tomadas de ytm-rs: audio en línea en **Opus** por el cliente visionOS de YouTube (resuelve en ~0.2 s; yt-dlp de respaldo), **igualar volumen** como YouTube (en línea, descargas con ReplayGain y tus archivos), descargas en **calidad original** sin recomprimir (con selector en la PC), ajustar el **tiempo de la letra** por canción y **fondo animado** en el reproductor. |
 | 4.5.0 | Temas de color (seis colores o el de la portada que suena) y fondo negro para OLED, letra a pantalla completa, fondo del reproductor que late con los graves (prendido en la PC) y nuevo indicador de jalar para actualizar: pulsos en olas desde arriba. |
 | 4.5.1 | Cel: al cambiar de sección ya no se encima el contenido sobre el mini reproductor y la barra, y el cambio es más ligero (sin la animación de "foto" de pantalla, fundido corto); barras sin vidrio. La barra de pestañas sigue el fondo negro. |
+| 4.6.0 | Letra estilo Better Lyrics (como ytm-rs): palabras que se encienden con brillo, barrido letra por letra si la letra trae tiempo por palabra (LRC mejorado), línea que crece, desplazamiento escalonado, nota en las pausas instrumentales y "Volver a la letra". Acabado de cristal en toda la app (Ajustes → Apariencia, prendido). |
 
 ### Qué está probado y dónde
 - **En dispositivos reales** (lo probó quien administra el proyecto): app de Windows, Android en varios teléfonos (Samsung S25 Ultra, Pixel 7 Pro…),
@@ -166,7 +167,7 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
 | `jam.py` | Servidor HTTP del jam (solo librería estándar): sala, cola, votos, reacciones, sincronía por reloj, SSE `/eventos` (red local) y sondeo largo `/esperar` (internet), subir canciones de invitados, descubrimiento UDP. |
 | `sincronizar.py` | **Mis dispositivos**: vincular (Diffie-Hellman con el código), anunciarse/escuchar por UDP 47475, servidor HTTP 47500–47509 con peticiones y respuestas firmadas (HMAC), qué cambió (`refrescar`), fusionar (gana lo más reciente) y copiar canciones. |
 | `tunel.py` | Jam por internet: túnel rápido de Cloudflare (`cloudflared`). Windows lo baja la primera vez; Android lo trae en el APK. Job Object en Windows para que muera con el servicio. |
-| `letras.py` | LRCLIB (letra sincronizada) con `.lrc` junto al archivo. **Nunca** imprimas ni registres letras en logs/salidas. |
+| `letras.py` | LRCLIB (letra sincronizada) con `.lrc` junto al archivo; lee también el LRC "mejorado" con tiempo por palabra (`<mm:ss.xx>`, va en `palabras`). **Nunca** imprimas ni registres letras en logs/salidas. |
 | `musicbrainz.py` | Completa álbum/año/pista/portada al descargar. |
 | `etiquetas.py` | Ver y editar etiquetas y carátula de una canción descargada (mutagen: mp3, m4a, flac, ogg/opus). La interfaz manda la imagen ya pasada a JPG. |
 | `romanizar.py` | Idioma de una letra (por escritura y palabras comunes) y romanización **sin internet**: coreano, japonés (kanji con `pykakasi`), cirílico, griego. Chino no (necesita diccionario). |
@@ -187,6 +188,7 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
   `lib/idioma.svelte.js` (`t()`, idioma del dispositivo o el elegido) + `lib/textos/en.js` (traducción al inglés) ·
   `lib/menuCancion.js` (el menú de una canción) · `lib/compartir.js` (compartir/exportar) · `lib/jalar.js` (jalar para actualizar; lo que se ve es `componentes/Jalon.svelte`) ·
   `lib/escritorio.svelte.js` (lo que suena para la burbuja y la barra de tareas, y sus órdenes) ·
+  `lib/karaoke.js` (los números de la letra estilo Better Lyrics: cuándo se prende cada palabra y letra, pausas, scroll) ·
   `lib/sincronizacion.svelte.js` (estado de Mis dispositivos y el link `misiccord://vincular`) · `lib/qr.js` (leer un QR con la cámara: Jams y Mis dispositivos; lo que se ve lo dibuja `componentes/Escaner.svelte`).
 - `vistas/`: `Inicio` (con el buscador en vivo `componentes/Buscador.svelte`), `Explorar`, `Biblioteca` (selección para compartir o borrar), `Album`
   (también playlists de YouTube Music), `Artista`, `Playlist`, `MeGusta`, `Estadisticas`, `Jams`, `Descargas`, `Ajustes`.
@@ -281,6 +283,22 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
 - **Tiempo de la letra** (`Letra.svelte`, `moverLetra`): − y + en la barra de la letra la mueven de medio en medio segundo (+ = más tarde) si su fuente
   quedó corrida; se recuerda por canción en `localStorage` (`misiccord_desfase_letra`, por la misma clave ruta-o-id + título; hasta 500). La letra ya va 150 ms
   adelantada a propósito (como ytm-rs/Better Lyrics) para que la línea se ilumine justo al cantarse.
+- **Letra estilo Better Lyrics** (`Letra.svelte` + `lib/karaoke.js`, copiada del motor de ytm-rs `ui/karaoke.rs`, que a su vez copia la extensión):
+  lo no cantado va al 30 %; la línea que se canta pasa de 0.95 a 1 en 166 ms y sus palabras se prenden con un brillo (`drop-shadow`) que se apaga solo
+  (1.2 s, o 1.2× la palabra). Con tiempo por palabra (LRC mejorado, raro en LRCLIB) cada letra tiene su degradado que corre en 1.6× lo que dura la palabra,
+  10 % antes, y flota 0.05em; la palabra da un empujón de lado. Por línea, cada palabra se prende 50 ms después de la anterior. Al terminar la línea lo cantado
+  regresa a tenue en 0.5 s. Huecos de más de 5 s son una pausa instrumental: una nota que se llena. Al cambiar de línea la vista salta y cada línea se desliza
+  desde donde estaba con su propio tiempo (750 ms + un poco más por línea de distancia, `duracionScroll`), 0.5 s antes de que se cante.
+  **Todo lo animado es CSS** (`@property --a/--b/--encendida-l` en `app.css`: sin registrarlas el degradado no se interpola): el ciclo `requestAnimationFrame`
+  solo prende la clase `.on` a cada palabra a su tiempo con un retraso negativo (`--e`) para que la animación vaya justo donde debe aunque llegues a media línea.
+  Lee `posicionExacta()` (el `currentTime` del audio; `rep.pos` solo cambia ~4 veces por segundo) y en pausa las animaciones se detienen (`.pausa`).
+  Mover la letra con el dedo o la rueda la suelta 8 s ("Volver a la letra"). Lo que **no** se copió: cantantes a los lados y coros de fondo (vienen en TTML de
+  fuentes que aquí no se usan, ver "Letras de ytm-rs que no se usan") y los temas de letra.
+- **Acabado de cristal** (ajuste `cristal`, prendido; `html.cristal` lo pone `tema.svelte.js`, todo en la sección "Cristal" de `app.css`): una luz quieta del
+  acento detrás de todo (`body::before`, se pinta una vez) y, dentro de `<main>`, `--tarjeta`/`--tarjeta-2`/`--borde` translúcidos. Desenfoque real solo en
+  lo que flota un momento (hojas, ventanas `.modal`, avisos) y en el mini reproductor de la PC: en el cel el mini y la barra van sin `backdrop-filter`
+  (ver "Sin vidrio en el cel"). Lo que se pinta con `var(--fondo)` para tapar (encabezados pegados de Biblioteca, filas de Playlist) se ve como franja sobre la
+  luz: va casi opaco con `color-mix`. Los selectores son globales y las clases de Svelte se repiten entre componentes: usa uno preciso (`nav.barra`, `.avisos > .aviso`).
 - **Fondo del reproductor grande** (`.ambiente` en `Reproductor.svelte`): dos capas de la portada difuminada que se mueven a distinto ritmo (idea del Kawarp de
   ytm-rs, ahí es un shader). Solo se anima `transform` con el `filter` en cada capa: si el desenfoque estuviera en el padre se volvería a dibujar en cada cuadro
   y en el cel se notaría. Se detiene en pausa y con "reducir movimiento".

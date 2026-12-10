@@ -47,6 +47,7 @@ AJUSTES_POR_DEFECTO = {
     "igualar_volumen": True,
     "acento": "cian",      # color de la app: cian, violeta, rosa, rojo, ambar, verde o "portada" (el de lo que suena)
     "fondo_negro": False,  # fondo negro puro (pantallas OLED)
+    "cristal": True,       # acabado de cristal: luz del color de acento detrás y superficies translúcidas (app.css)
     "fondo_late": None,    # el fondo del reproductor late con la música (None = sí en la PC, no en Android: ver tema.svelte.js)  # bajar las canciones más fuertes al nivel de YouTube (-14 LUFS): ver volumen.py
 }
 
@@ -1296,6 +1297,8 @@ def letra(d: dict) -> dict:
     textos = [t for _, t in l.lineas]
     cod = romanizar.idioma(textos)
     r = {"tipo": l.tipo, "lineas": l.lineas, "fuente": l.fuente, "idioma": cod, "idioma_nombre": romanizar.NOMBRES.get(cod, "")}
+    if l.palabras:
+        r["palabras"] = l.palabras  # tiempo por palabra (LRC mejorado): la letra se ilumina como karaoke
     if cod in romanizar.ROMANIZABLES:
         rom = romanizar.romanizar(textos, cod)
         if any(rom):

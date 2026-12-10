@@ -18,12 +18,13 @@ export const ACENTOS = [
 // En el cel el latido no viene prendido: arma Web Audio, y Android duerme su audio con la pantalla apagada
 const ES_ANDROID = /Android/i.test(navigator.userAgent);
 
-export const tema = $state({ acento: "cian", negro: false, late: !ES_ANDROID });
+export const tema = $state({ acento: "cian", negro: false, late: !ES_ANDROID, cristal: true });
 
 export function aplicarTema(aj) {
   tema.acento = ACENTOS.some(([cod]) => cod === aj.acento) ? aj.acento : "cian";
   tema.negro = !!aj.fondo_negro;
   tema.late = aj.fondo_late ?? !ES_ANDROID;
+  tema.cristal = aj.cristal ?? true;
 }
 
 const NEGRO = { "--fondo": "#000", "--panel": "#050708", "--tarjeta": "#0b0f13", "--tarjeta-2": "#11171c", "--borde": "#182129" };
@@ -35,6 +36,7 @@ $effect.root(() => {
     const portada = rep.actual?.portada;
     const color = fijo ?? (portada ? acentoDe(src(portada)) : null) ?? ACENTOS[0][1];
     raiz.setProperty("--cian", color);
+    document.documentElement.classList.toggle("cristal", tema.cristal);
     for (const [k, v] of Object.entries(NEGRO)) {
       if (tema.negro) raiz.setProperty(k, v);
       else raiz.removeProperty(k);

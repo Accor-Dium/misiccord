@@ -51,7 +51,7 @@
     if ("letra_traducir_a" in cambios || "letra_romanizar" in cambios) aplicarAjustesLetra(aj);
     if ("burbuja" in cambios) aplicarAjusteBurbuja(cambios.burbuja);
     if ("caratulas" in cambios) aplicarCaratulas(cambios.caratulas);
-    if ("acento" in cambios || "fondo_negro" in cambios || "fondo_late" in cambios) aplicarTema(aj);
+    if ("acento" in cambios || "fondo_negro" in cambios || "fondo_late" in cambios || "cristal" in cambios) aplicarTema(aj);
     try {
       info = await py("guardar_ajustes", cambios);
       aj = info.ajustes;
@@ -138,6 +138,13 @@
           </div>
         </div>
       </div>
+      <label class="opcion">
+        <div class="texto">
+          <b>{t("Acabado de cristal")}</b>
+          <small>{t("Superficies translúcidas con un brillo del color de acento detrás")}</small>
+        </div>
+        <input type="checkbox" class="interruptor" checked={tema.cristal} onchange={(e) => guardar({ cristal: e.target.checked })} />
+      </label>
       <label class="opcion">
         <div class="texto">
           <b>{t("Fondo negro")}</b>

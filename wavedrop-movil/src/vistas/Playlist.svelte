@@ -178,6 +178,8 @@
   }
   .nombre:focus { border-color: var(--cian); }
   .orden { position: relative; display: flex; align-items: center; gap: 12px; padding: 7px 0; background: var(--fondo); }
+  :global(html.cristal) .orden { background: transparent; }
+  :global(html.cristal) .orden.levantada { background: color-mix(in srgb, var(--fondo) 92%, transparent); }
   .orden.levantada { z-index: 2; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
   .orden:first-of-type { margin-top: 14px; }
   .textos { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }

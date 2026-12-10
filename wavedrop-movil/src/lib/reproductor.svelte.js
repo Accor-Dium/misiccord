@@ -743,6 +743,12 @@ export function anterior() {
   else cargar(rep.indice - 1, true);
 }
 
+// El segundo exacto de lo que suena: rep.pos solo cambia con timeupdate (unas 4 veces por segundo) y la letra ilumina palabra por palabra
+export function posicionExacta() {
+  const a = el();
+  return a.src && !a.paused ? a.currentTime : rep.pos;
+}
+
 export function irA(segundos) {
   if (retomar !== null) {
     rep.pos = retomar = Math.max(0, Math.min(segundos, rep.dur || segundos)); // todavía no hay audio: al darle play sigue aquí
