@@ -9,9 +9,9 @@
 
   let { completa = false } = $props();
 
-  // Letra sincronizada al estilo de Better Lyrics / ytm-rs (los números están en lib/karaoke.js): la línea que se canta crece y
-  // sus palabras se encienden con un brillo que se apaga solo; con tiempo por palabra el brillo las barre letra por letra y cada
-  // letra flota un poco. Al cambiar de línea todas se deslizan, las de más abajo un poco después. Tocar una línea salta ahí.
+  // Letra sincronizada al estilo de Better Lyrics / ytm-rs (los números están en lib/karaoke.js): la línea que se canta crece,
+  // el brillo la recorre letra por letra al ritmo de sus sílabas (calculadas si la letra solo trae tiempo por línea) y la sílaba
+  // que se canta se levanta y brilla. Al cambiar de línea todas se deslizan, las de más abajo un poco después. Tocar una línea salta ahí.
   // Lo que se anima es CSS: el ciclo de abajo solo prende clases a su tiempo (barato también en el cel).
   let estado = $state("cargando");
   let lineas = $state([]);
@@ -104,7 +104,7 @@
   }
 
   // ---------- Karaoke ----------
-  const bloques = $derived(sincronizada && estado === "lista" ? construirBloques(lineas, palabras, (rep.dur || 0) * 1000) : []);
+  const bloques = $derived(sincronizada && estado === "lista" ? construirBloques(lineas, palabras, (rep.dur || 0) * 1000, info.idioma) : []);
   const adelanto = $derived(palabras ? ADELANTO_PALABRA : ADELANTO_LINEA);
   let activa = $state(-1);
   let nodos = $state([]); // el elemento de cada bloque
@@ -307,12 +307,10 @@
                   </g>
                 </svg>
               {:else}
-                <span class="texto" class:por-palabra={b.porPalabra}>{#each b.palabras as p}{#if p.espacio}{p.espacio}{:else if p.linea}<span
-                  class="p" data-ini={p.ini}>{p.texto}</span>{:else}<span class="p" class:larga={p.larga} data-ini={p.ini}
-                  style:--sd="{p.barrido}ms" style:--ant="{p.anticipo}ms" style:--gd="{p.brillo}ms">{#each p.letras as l}<span class="l"
-                  style:--a0="{l.a0}%" style:--a1="{l.a1}%" style:--b0="{l.b0}%" style:--b1="{l.b1}%"
-                  style:--fl={l.flote ? `${l.flote[0] + p.anticipo}ms` : null} style:--fd={l.flote ? `${l.flote[1]}ms` : null}
-                  class:flota={l.flote}>{l.c}</span>{/each}</span>{/if}{/each}</span>
+                <span class="texto">{#each b.palabras as p}{#if p.espacio}{p.espacio}{:else}<span class="p" class:larga={p.larga}
+                  data-ini={p.ini} style:--ant="{p.anticipo}ms" style:--gd="{p.brillo}ms">{#each p.silabas as s}<span class="s"
+                  style:--so="{s.so + p.anticipo}ms" style:--sl="{s.sd}ms">{#each s.letras as l}<span class="l" style:--lo="{l.lo}ms"
+                  style:--ld="{l.ld}ms">{l.c}</span>{/each}</span>{/each}</span>{/if}{/each}</span>
                 {#if verRom && info.romanizacion?.[b.i]}<span class="extra rom">{info.romanizacion[b.i]}</span>{/if}
                 {#if verTrad && traduccion?.[b.i]}<span class="extra trad">{traduccion[b.i]}</span>{/if}
               {/if}
@@ -380,28 +378,47 @@
   .activa .cuerpo { transform: none; }
   .texto { display: block; }
 
-  /* Palabra: lo no cantado tenue; encendida, blanca con un brillo que se apaga solo */
+  /* Palabra → sílabas (.s) → letras (.l). Lo no cantado va tenue; al prenderse la palabra (.on) cada letra se llena de
+     izquierda a derecha a su tiempo (--lo, lo que tarda --ld; un poco encimadas para que la orilla sea suave), flota un poco,
+     y la sílaba que se canta se levanta y brilla mientras dura (--so, --sl) y luego se asienta. */
   .p { display: inline-block; white-space: pre; }
-  .texto:not(.por-palabra) .p { transition: color 0.33s ease; }
-  .texto:not(.por-palabra) .p:global(.on) { color: var(--encendida); animation: brillo var(--gd, 1200ms) ease var(--e, 0ms) backwards; }
-  .fuera .texto:not(.por-palabra) .p:global(.on) { color: var(--tenue-letra); transition-duration: 0.5s; }
-
-  /* Por palabra: cada letra (o la palabra entera) trae su degradado; al prenderse corre de izquierda a derecha */
+  .s { display: inline-block; transform-origin: 50% 85%; }
   .l {
     display: inline-block; color: transparent; -webkit-background-clip: text; background-clip: text;
     --encendida-l: var(--encendida);
     background-image: linear-gradient(90deg, var(--encendida-l) var(--a), var(--tenue-letra) var(--b));
-    --a: var(--a0); --b: var(--b0);
+    --a: -40%; --b: 0%;
     transition: --encendida-l 0.5s ease;
   }
-  .p:global(.on) .l { animation: barrido var(--sd) linear var(--e, 0ms) both; }
-  .p:global(.on) .l.flota { animation: barrido var(--sd) linear var(--e, 0ms) both, flote var(--fd) linear calc(var(--e, 0ms) + var(--fl)) both; }
-  .p.larga:global(.on) .l.flota { animation: barrido var(--sd) linear var(--e, 0ms) both, flote-largo var(--fd) linear calc(var(--e, 0ms) + var(--fl)) both; }
+  .p:global(.on) .l {
+    animation:
+      barrido calc(var(--ld) * 1.5) linear calc(var(--e, 0ms) + var(--lo) - var(--ld) * 0.25) both,
+      flote 900ms linear calc(var(--e, 0ms) + var(--lo)) both;
+  }
+  .p.larga:global(.on) .l {
+    animation:
+      barrido calc(var(--ld) * 1.5) linear calc(var(--e, 0ms) + var(--lo) - var(--ld) * 0.25) both,
+      flote-largo 900ms linear calc(var(--e, 0ms) + var(--lo)) both;
+  }
+  .p:global(.on) .s {
+    animation:
+      levanta var(--sl) ease-out calc(var(--e, 0ms) + var(--so)) both,
+      asienta 0.45s ease-in-out calc(var(--e, 0ms) + var(--so) + var(--sl)) forwards;
+  }
   .p:global(.on) { animation: brillo var(--gd) ease calc(var(--e, 0ms) + var(--ant)) backwards, empujon 1s ease calc(var(--e, 0ms) + var(--ant)) backwards; }
   /* Al pasar a la siguiente línea lo cantado regresa a tenue en medio segundo */
   .fuera .l { --encendida-l: var(--tenue-letra); }
 
-  @keyframes barrido { from { --a: var(--a0); --b: var(--b0); } to { --a: var(--a1); --b: var(--b1); } }
+  @keyframes barrido { from { --a: -40%; --b: 0%; } to { --a: 100%; --b: 140%; } }
+  /* La sílaba que se canta: arriba y con luz mientras dura (llega rápido y se queda), y se asienta al pasar a la siguiente */
+  @keyframes levanta {
+    0% { transform: none; filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0)); }
+    35%, 100% { transform: translateY(-0.06em) scale(1.06); filter: drop-shadow(0 0 0.28em rgba(255, 255, 255, 0.75)); }
+  }
+  @keyframes asienta {
+    from { transform: translateY(-0.06em) scale(1.06); filter: drop-shadow(0 0 0.28em rgba(255, 255, 255, 0.75)); }
+    to { transform: none; filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0)); }
+  }
   @keyframes brillo {
     from { filter: drop-shadow(0 0 0.55em rgba(255, 255, 255, 0.5)); }
     to { filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0)); }
@@ -423,7 +440,7 @@
     12.5% { transform: translateX(0.05em) scaleX(1.025); }
     75%, 100% { transform: none; }
   }
-  .pausa .p:global(.on), .pausa .p:global(.on) .l, .pausa .nota, .pausa .nivel, .pausa .agua { animation-play-state: paused !important; }
+  .pausa .p:global(.on), .pausa .p:global(.on) .s, .pausa .p:global(.on) .l, .pausa .nota, .pausa .nivel, .pausa .agua { animation-play-state: paused !important; }
 
   /* Pausa instrumental: la nota tenue que se llena con agua mientras dura y respira mientras suena */
   .pausa-inst { padding-top: 14px; padding-bottom: 14px; }
@@ -465,8 +482,8 @@
     .completa .nota { margin: 0 auto; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .p:global(.on), .p:global(.on) .l.flota { animation-name: none !important; }
-    .p:global(.on) .l { animation: barrido var(--sd) linear var(--e, 0ms) both !important; }
+    .p:global(.on), .p:global(.on) .s { animation-name: none !important; }
+    .p:global(.on) .l { animation: barrido calc(var(--ld) * 1.5) linear calc(var(--e, 0ms) + var(--lo) - var(--ld) * 0.25) both !important; }
     .activa .nota, .agua { animation: none; }
   }
 </style>

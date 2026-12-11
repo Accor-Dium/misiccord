@@ -12,7 +12,7 @@ documentada abajo; si algo no está documentado, pregunta antes de "arreglarlo".
 
 ---
 
-## Estado del proyecto (al 10 de diciembre de 2026 · versión publicada: **4.6.0**)
+## Estado del proyecto (al 10 de diciembre de 2026 · versión publicada: **4.6.1**)
 
 Resumen para que no tengas que leer todo el código. Actualiza esta sección cuando publiques una versión.
 
@@ -93,6 +93,7 @@ medianos, el **menor**; detalles pequeños, el **parche**. Hasta 1.0.10 todo sub
 | 4.5.0 | Temas de color (seis colores o el de la portada que suena) y fondo negro para OLED, letra a pantalla completa, fondo del reproductor que late con los graves (prendido en la PC) y nuevo indicador de jalar para actualizar: pulsos en olas desde arriba. |
 | 4.5.1 | Cel: al cambiar de sección ya no se encima el contenido sobre el mini reproductor y la barra, y el cambio es más ligero (sin la animación de "foto" de pantalla, fundido corto); barras sin vidrio. La barra de pestañas sigue el fondo negro. |
 | 4.6.0 | Letra estilo Better Lyrics (como ytm-rs): palabras que se encienden con brillo, barrido letra por letra si la letra trae tiempo por palabra (LRC mejorado), línea que crece, desplazamiento escalonado, nota en las pausas instrumentales y "Volver a la letra". Acabado de cristal en toda la app (Ajustes → Apariencia, prendido). |
+| 4.6.1 | La letra se ilumina letra por letra al ritmo de sus sílabas (calculadas si la letra solo trae tiempo por línea) y la sílaba que se canta se levanta y brilla. |
 
 ### Qué está probado y dónde
 - **En dispositivos reales** (lo probó quien administra el proyecto): app de Windows, Android en varios teléfonos (Samsung S25 Ultra, Pixel 7 Pro…),
@@ -285,9 +286,11 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
   adelantada a propósito (como ytm-rs/Better Lyrics) para que la línea se ilumine justo al cantarse.
 - **Letra estilo Better Lyrics** (`Letra.svelte` + `lib/karaoke.js`, copiada del motor de ytm-rs `ui/karaoke.rs`, que a su vez copia la extensión):
   lo no cantado va al 30 %; la línea que se canta pasa de 0.95 a 1 en 166 ms y sus palabras se prenden con un brillo (`drop-shadow`) que se apaga solo
-  (1.2 s, o 1.2× la palabra). Con tiempo por palabra (LRC mejorado, raro en LRCLIB) cada letra tiene su degradado que corre en 1.6× lo que dura la palabra,
-  10 % antes, y flota 0.05em; la palabra da un empujón de lado. Por línea, cada palabra se prende 50 ms después de la anterior. Al terminar la línea lo cantado
-  regresa a tenue en 0.5 s. Huecos de más de 5 s son una pausa instrumental: una nota que se llena. Al cambiar de línea la vista salta y cada línea se desliza
+  (1.2 s, o 1.2× la palabra). **Por sílabas** (`karaoke.silabas`: reglas del español, la "e" muda del inglés fuera de lenguas romances; kana, kanji y hangul
+  por carácter): cada letra se llena a su tiempo dentro de su sílaba y la sílaba que se canta se levanta y brilla (`levanta`/`asienta`). Con tiempo por palabra
+  (LRC mejorado, raro en LRCLIB) se respeta; si solo hay tiempo por línea (lo normal) **se calcula**: ~260 ms por sílaba, al menos el 60 % y a lo más el 92 %
+  de la línea, un respiro tras comas y la última sílaba sostenida. Es aproximado: en notas largas se puede ir un poco antes o después. Al terminar la línea
+  lo cantado regresa a tenue en 0.5 s. Huecos de más de 5 s son una pausa instrumental: una nota que se llena. Al cambiar de línea la vista salta y cada línea se desliza
   desde donde estaba con su propio tiempo (750 ms + un poco más por línea de distancia, `duracionScroll`), 0.5 s antes de que se cante.
   **Todo lo animado es CSS** (`@property --a/--b/--encendida-l` en `app.css`: sin registrarlas el degradado no se interpola): el ciclo `requestAnimationFrame`
   solo prende la clase `.on` a cada palabra a su tiempo con un retraso negativo (`--e`) para que la animación vaya justo donde debe aunque llegues a media línea.
