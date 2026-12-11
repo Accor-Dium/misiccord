@@ -53,14 +53,27 @@
     estado = "cargando";
     traduccion = null;
     estadoTraduccion = "";
-    py("letra", { ruta, id: c.id, titulo: c.titulo, artista: c.artista, album: c.album || "", duracion: c.duracion })
+    const datos = { ruta, id: c.id, titulo: c.titulo, artista: c.artista, album: c.album || "", duracion: c.duracion };
+    const usar = (r) => {
+      lineas = r.lineas;
+      palabras = r.palabras ?? null;
+      sincronizada = r.tipo === "sincronizada";
+      info = { idioma: r.idioma, nombre: r.idioma_nombre, fuente: r.fuente, romanizacion: r.romanizacion ?? null };
+      estado = r.lineas.length ? "lista" : r.tipo;
+    };
+    py("letra", datos)
       .then((r) => {
         if (clave !== k) return;
-        lineas = r.lineas;
-        palabras = r.palabras ?? null;
-        sincronizada = r.tipo === "sincronizada";
-        info = { idioma: r.idioma, nombre: r.idioma_nombre, fuente: r.fuente, romanizacion: r.romanizacion ?? null };
-        estado = r.lineas.length ? "lista" : r.tipo;
+        usar(r);
+        // La de LRCLIB casi siempre trae solo cuándo empieza cada línea: se pide aparte la de NetEase, que trae cada palabra,
+        // y si la hay la cambia (así no se espera a NetEase para ver la letra)
+        if (r.palabras || r.tipo === "instrumental") return;
+        py("letra_palabras", datos).then((r2) => {
+          if (clave !== k || !r2?.palabras) return;
+          traduccion = null;
+          estadoTraduccion = "";
+          usar(r2);
+        }).catch(() => {});
       })
       .catch(() => (estado = "error"));
   });

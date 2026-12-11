@@ -1294,6 +1294,39 @@ def letra(d: dict) -> dict:
     ruta = Path(d["ruta"]) if d.get("ruta") else explorar.carpeta_cache() / f"{d['id']}.letra"
     l = letras.obtener_letra(ruta, d.get("titulo", ""), d.get("artista", ""), d.get("album", ""), d.get("duracion"),
                              d.get("id"))
+    return _respuesta_letra(l)
+
+
+def letra_palabras(d: dict) -> dict:
+    """Segunda vuelta de la letra (la interfaz ya muestra la de `letra`): si esa no trae tiempo por palabra, la de NetEase,
+    que sí lo trae para muchas canciones. Se guarda en la caché, también cuando no la tiene (se vuelve a preguntar a los 30 días)."""
+    titulo, artista = d.get("titulo", ""), d.get("artista", "")
+    duracion = d.get("duracion") or (letras.duracion_de(Path(d["ruta"])) if d.get("ruta") and Path(d["ruta"]).exists() else None)
+    if not titulo or not artista or not duracion:
+        return {}
+    clave = hashlib.sha1(f"{artista}|{titulo}|{round(duracion)}".lower().encode("utf-8")).hexdigest()
+    archivo = explorar.carpeta_cache() / "letras_palabras" / f"{clave}.lrc"
+    if archivo.exists() and (archivo.stat().st_size or time.time() - archivo.stat().st_mtime < 30 * 86400):
+        lrc = archivo.read_text(encoding="utf-8", errors="replace")
+    else:
+        try:
+            lrc = letras.buscar_netease(titulo, artista, duracion)
+        except Exception:
+            return {}  # sin red o NetEase caído: no se anota, se intenta la próxima vez
+        try:
+            archivo.parent.mkdir(parents=True, exist_ok=True)
+            archivo.write_text(lrc, encoding="utf-8")
+        except OSError:
+            pass
+    if not lrc:
+        return {}
+    l = letras._desde_texto(lrc, "NetEase")
+    if l.tipo != "sincronizada" or not l.palabras:
+        return {}
+    return _respuesta_letra(l)
+
+
+def _respuesta_letra(l) -> dict:
     textos = [t for _, t in l.lineas]
     cod = romanizar.idioma(textos)
     r = {"tipo": l.tipo, "lineas": l.lineas, "fuente": l.fuente, "idioma": cod, "idioma_nombre": romanizar.NOMBRES.get(cod, "")}
@@ -1830,7 +1863,7 @@ FUNCIONES = {
     "artista_canciones": artista_canciones, "disco_canciones": disco_canciones, "historial": historial, "categorias_mover": categorias_mover,
     "categoria_guardar": categoria_guardar, "categoria_borrar": categoria_borrar,
     "renombrar_playlist": renombrar_playlist, "portada_playlist": portada_playlist, "ordenar_playlist": ordenar_playlist,
-    "reproduccion": reproduccion, "estadisticas": estadisticas, "previa": previa, "precargar": precargar, "volumen_cancion": volumen_cancion, "version_audio": version_audio, "letra": letra,
+    "reproduccion": reproduccion, "estadisticas": estadisticas, "previa": previa, "precargar": precargar, "volumen_cancion": volumen_cancion, "version_audio": version_audio, "letra": letra, "letra_palabras": letra_palabras,
     "letra_traduccion": letra_traduccion,
     "descargar": descargar, "descargas": descargas_, "cancelar_descarga": cancelar_descarga,
     "limpiar_descargas": limpiar_descargas,

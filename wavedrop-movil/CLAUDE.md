@@ -12,7 +12,7 @@ documentada abajo; si algo no está documentado, pregunta antes de "arreglarlo".
 
 ---
 
-## Estado del proyecto (al 10 de diciembre de 2026 · versión publicada: **4.6.1**)
+## Estado del proyecto (al 11 de diciembre de 2026 · versión publicada: **4.6.2**)
 
 Resumen para que no tengas que leer todo el código. Actualiza esta sección cuando publiques una versión.
 
@@ -94,6 +94,7 @@ medianos, el **menor**; detalles pequeños, el **parche**. Hasta 1.0.10 todo sub
 | 4.5.1 | Cel: al cambiar de sección ya no se encima el contenido sobre el mini reproductor y la barra, y el cambio es más ligero (sin la animación de "foto" de pantalla, fundido corto); barras sin vidrio. La barra de pestañas sigue el fondo negro. |
 | 4.6.0 | Letra estilo Better Lyrics (como ytm-rs): palabras que se encienden con brillo, barrido letra por letra si la letra trae tiempo por palabra (LRC mejorado), línea que crece, desplazamiento escalonado, nota en las pausas instrumentales y "Volver a la letra". Acabado de cristal en toda la app (Ajustes → Apariencia, prendido). |
 | 4.6.1 | La letra se ilumina letra por letra al ritmo de sus sílabas (calculadas si la letra solo trae tiempo por línea) y la sílaba que se canta se levanta y brilla. |
+| 4.6.2 | Letras con el tiempo real de cada palabra de NetEase (como ytm-rs) cuando lo tiene: se piden después de mostrar la de LRCLIB y la cambian; si no, sigue el cálculo por sílabas. |
 
 ### Qué está probado y dónde
 - **En dispositivos reales** (lo probó quien administra el proyecto): app de Windows, Android en varios teléfonos (Samsung S25 Ultra, Pixel 7 Pro…),
@@ -168,7 +169,7 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
 | `jam.py` | Servidor HTTP del jam (solo librería estándar): sala, cola, votos, reacciones, sincronía por reloj, SSE `/eventos` (red local) y sondeo largo `/esperar` (internet), subir canciones de invitados, descubrimiento UDP. |
 | `sincronizar.py` | **Mis dispositivos**: vincular (Diffie-Hellman con el código), anunciarse/escuchar por UDP 47475, servidor HTTP 47500–47509 con peticiones y respuestas firmadas (HMAC), qué cambió (`refrescar`), fusionar (gana lo más reciente) y copiar canciones. |
 | `tunel.py` | Jam por internet: túnel rápido de Cloudflare (`cloudflared`). Windows lo baja la primera vez; Android lo trae en el APK. Job Object en Windows para que muera con el servicio. |
-| `letras.py` | LRCLIB (letra sincronizada) con `.lrc` junto al archivo; lee también el LRC "mejorado" con tiempo por palabra (`<mm:ss.xx>`, va en `palabras`). **Nunca** imprimas ni registres letras en logs/salidas. |
+| `letras.py` | LRCLIB (letra sincronizada) con `.lrc` junto al archivo; lee también el LRC "mejorado" con tiempo por palabra (`<mm:ss.xx>`, va en `palabras`). `buscar_netease`: la letra con tiempo por palabra de NetEase (su `yrc` pasado a LRC mejorado). **Nunca** imprimas ni registres letras en logs/salidas. |
 | `musicbrainz.py` | Completa álbum/año/pista/portada al descargar. |
 | `etiquetas.py` | Ver y editar etiquetas y carátula de una canción descargada (mutagen: mp3, m4a, flac, ogg/opus). La interfaz manda la imagen ya pasada a JPG. |
 | `romanizar.py` | Idioma de una letra (por escritura y palabras comunes) y romanización **sin internet**: coreano, japonés (kanji con `pykakasi`), cirílico, griego. Chino no (necesita diccionario). |
@@ -245,8 +246,14 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
   `cache/volumenes.json` para las previas en caché); una descargada lo lee de su ReplayGain (`volumen_cancion`, al tocarla). Lo que se baja de YouTube/YT Music guarda la
   medición como ReplayGain (`replaygain_track_gain`, referencia -18 LUFS: +4 dB de diferencia); lo de Spotify y Tidal no (no se sabe su id de YouTube). Va en el
   `volume` del `<audio>` (`base()`), así que no arma Web Audio. El jam y `ReproductorAuto` (Android Auto con la app cerrada) todavía no lo usan.
-- **Letras de ytm-rs que no se usan**: su fuente principal (la API de Better Lyrics) pide pasar un Turnstile de Cloudflare (verificación anti-bots): no se hace aquí.
-  Unison (comunitaria, GET por id de video) casi no tiene canciones (TOMOO, Maroon 5, Mark Ronson: 404) y NetEase es un servicio chino que ellos traen apagado.
+- **Letras de ytm-rs que no se usan**: su fuente principal (la API de Better Lyrics, de donde sale casi todo su tiempo por sílaba) pide pasar un
+  Turnstile de Cloudflare (verificación anti-bots): no se hace aquí. Unison (comunitaria, GET por id de video) casi no tiene canciones (TOMOO, Maroon 5, Mark Ronson: 404).
+- **NetEase para el tiempo por palabra** (`letras.buscar_netease`, `api.letra_palabras`, desde 4.6.2): LRCLIB casi siempre trae solo cuándo empieza cada
+  línea. La interfaz muestra esa y luego pide `letra_palabras`; si NetEase (API no oficial, sin cuenta; ytm-rs la trae apagada) tiene el `yrc` de la
+  canción, la cambia. Cómo se elige la grabación es de ytm-rs (`netease_matches`): `cloudsearch` (trae los otros nombres: "Kenshi Yonezu" = 米津玄師),
+  mismo título, mismo artista y a 4 s de la duración, sin "(Live)"/"Slowed"; y si la mejor no trae `yrc`, hasta dos ediciones más (el sencillo puede venir
+  por línea y el disco por palabra). Se guarda en `cache/letras_palabras/` (vacío = no lo tiene, se pregunta otra vez a los 30 días). En una prueba de 14
+  canciones lo tuvieron 8 (Ginger, Lemon, Flowers, Bohemian Rhapsody…; Despacito, Shape of You, Tusa no): las demás siguen con el tiempo calculado.
 - **Canciones de un invitado en un jam (`api.jam_mandar`)**: en la red local **no se copian al anfitrión**. El invitado las sirve desde su
   dispositivo (`jam.compartir`: servidor propio en 47510–47519, `/pista/<token>` y `/portada/<token>`, el token es el permiso) y el anfitrión
   las reenvía por `/audio/<pid>` con Range (`_reenviar`); antes de aceptarla comprueba que alcanza al invitado (`_alcanzar_invitado`, 3 s).

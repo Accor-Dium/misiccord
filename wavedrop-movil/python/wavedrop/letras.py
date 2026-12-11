@@ -6,6 +6,7 @@ Si quieres poner tu propia letra, basta con dejar un .lrc con el mismo nombre qu
 """
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -193,6 +194,131 @@ def buscar_en_youtube(video_id: str) -> tuple[Letra, str]:
     else:
         original = crudas if isinstance(crudas, str) else ""
     return (_desde_texto(original, "YouTube Music") if original else Letra("ninguna")), original
+
+
+# ---------- NetEase (tiempo por palabra) ----------
+# NetEase Cloud Music trae para muchas canciones la letra con el tiempo de cada palabra (`yrc`), sin cuenta. Es una API no
+# oficial (la misma que usa ytm-rs, de donde sale cómo buscar): se usa solo para eso, cuando la letra de LRCLIB viene por línea.
+NETEASE = "https://music.163.com"
+_CAB_NETEASE = {"User-Agent": "Mozilla/5.0", "Referer": NETEASE}
+_YRC_LINEA = re.compile(r"^\[(\d+),(\d+)\](.*)$")
+_YRC_PALABRA = re.compile(r"\((\d+),(\d+),-?\d+\)")
+# Etiquetas de créditos que NetEase pone como líneas ("作词 : …"): no son letra
+_CREDITOS = {"作词", "作詞", "作曲", "编曲", "編曲", "词", "詞", "曲", "制作", "制作人", "製作", "製作人", "监制", "監製", "混音", "缩混",
+             "母带", "母帶", "和声", "和聲", "和音", "吉他", "贝斯", "貝斯", "鼓", "键盘", "鍵盤", "弦乐", "弦樂", "录音", "錄音",
+             "出品", "发行", "發行", "统筹", "統籌", "企划", "企劃", "演唱", "原唱", "op", "sp", "lyrics", "lyricist", "composer",
+             "arranger", "producer", "written by", "music", "lyrics by", "composed by", "produced by", "vocal", "vocals"}
+_VERSIONES = re.compile(r"\b(live|remix|mix|edit|slowed|sped|speed|nightcore|acoustic|instrumental|inst|karaoke|cover|demo)\b", re.I)
+
+
+def _norm_ne(texto: str) -> str:
+    """Letras y números nada más, en minúsculas y un solo ancho (como ytm-rs)."""
+    return "".join(c for c in unicodedata.normalize("NFKC", texto or "").lower() if c.isalnum())
+
+
+def _nombres_ne(v: dict) -> set[str]:
+    """El nombre de una canción o artista de NetEase y sus otros nombres (alias, traducciones)."""
+    otros = [x for k in ("alia", "alias", "tns", "transNames") for x in (v.get(k) or []) if isinstance(x, str)]
+    return {n for n in (_norm_ne(x) for x in [v.get("name") or "", *otros]) if n}
+
+
+def _es_credito(texto: str) -> bool:
+    m = re.match(r"^\s*([^:：]{1,24}?)\s*[:：]\s*\S", texto)
+    if not m:
+        return False
+    partes = [p.strip().lower() for p in re.split(r"[/&、,，]", m.group(1)) if p.strip()]
+    return bool(partes) and all(p in _CREDITOS for p in partes)
+
+
+def _marca_lrc(ms: int) -> str:
+    return f"{ms // 60000:02d}:{ms % 60000 / 1000:06.3f}"
+
+
+def yrc_a_lrc(yrc: str) -> str:
+    """El `yrc` de NetEase ([ini,dur](ini,dur,0)palabra…, en ms) como LRC mejorado: [mm:ss.xxx]<mm:ss.xxx>palabra…<fin>."""
+    salida = []
+    for cruda in yrc.splitlines():
+        m = _YRC_LINEA.match(cruda.strip())
+        if not m:
+            continue  # créditos en JSON ({"t":0,"c":[…]})
+        cuerpo = m.group(3)
+        marcas = list(_YRC_PALABRA.finditer(cuerpo))
+        texto = _YRC_PALABRA.sub("", cuerpo).strip()
+        if not marcas or not texto or _es_credito(texto) or "纯音乐" in texto:
+            continue
+        partes, fin = [], None
+        for i, mm in enumerate(marcas):
+            trozo = cuerpo[mm.end():marcas[i + 1].start() if i + 1 < len(marcas) else len(cuerpo)]
+            ini, dur = int(mm.group(1)), int(mm.group(2))
+            if trozo.strip():
+                partes.append(f"<{_marca_lrc(ini)}>{trozo}")
+                fin = ini + dur
+            elif partes:
+                partes[-1] += trozo  # espacio entre palabras
+                fin = max(fin or 0, ini)
+        if not partes:
+            continue
+        salida.append(f"[{_marca_lrc(int(m.group(1)))}]" + "".join(partes).rstrip() + f"<{_marca_lrc(fin)}>")
+    return "\n".join(salida)
+
+
+def _ids_netease(canciones: list, titulo: str, artista: str, duracion: float) -> list[int]:
+    """Las grabaciones de NetEase que son esta canción, la mejor primero (reglas de ytm-rs, `netease_matches`): mismo título
+    (o uno de sus otros nombres), del mismo artista y a 4 s de su duración. Si el artista viene escrito en otra escritura
+    ("Kenshi Yonezu" por 米津玄師) basta el título y 1 s, siempre que todas esas sean del mismo artista. Después de la mejor,
+    sus otras ediciones (mismo nombre, mismos artistas, a 1 s): un sencillo puede traer la letra por línea y el disco por palabra."""
+    titulos = {_norm_ne(titulo)} - {""}
+    art = _norm_ne(artista)
+    if not titulos or not art:
+        return []
+    dur = duracion * 1000
+    todas, del_artista, por_duracion = [], [], []
+    for c in canciones or []:
+        largo = c.get("dt") or c.get("duration") or 0
+        if not c.get("id") or abs(largo - dur) > 4000 or not (_nombres_ne(c) & titulos):
+            continue
+        if _VERSIONES.search(c.get("name") or "") and not _VERSIONES.search(titulo):
+            continue  # "(Live)", "Slowed": otra versión
+        artistas = c.get("ar") or c.get("artists") or []
+        h = {"id": c["id"], "largo": largo, "delta": abs(largo - dur), "nombre": _norm_ne(c.get("name") or ""),
+             "primero": (artistas[0].get("name") if artistas else "") or "",
+             "creditos": sorted(_norm_ne(a.get("name") or "") for a in artistas)}
+        if any(art in _nombres_ne(a) for a in artistas):
+            del_artista.append(h)
+        elif h["primero"] and h["delta"] <= 1000:
+            por_duracion.append(h)
+        todas.append(h)
+    elegibles = del_artista or (por_duracion if len({h["primero"] for h in por_duracion}) == 1 else [])
+    if not elegibles:
+        return []
+    mejor = min(elegibles, key=lambda h: (h["nombre"] not in titulos, h["delta"], h["id"]))
+    iguales = [h for h in todas if h["nombre"] == mejor["nombre"] and h["creditos"] == mejor["creditos"]
+               and abs(h["largo"] - mejor["largo"]) <= 1000]
+    iguales.sort(key=lambda h: (h["id"] != mejor["id"], h["delta"], h["id"]))
+    return [h["id"] for h in iguales]
+
+
+def buscar_netease(titulo: str, artista: str, duracion: float | None) -> str:
+    """LRC mejorado (tiempo por palabra) de NetEase para la canción, o "" si no lo tiene. Lanza RequestException si no hay red."""
+    if not duracion:
+        return ""  # sin duración no hay cómo saber si es la misma grabación
+    pista = limpiar_titulo(titulo, artista)
+    principal = artista.split(",")[0].split(" & ")[0].strip()
+    if not pista or not principal:
+        return ""
+    r = requests.get(f"{NETEASE}/api/cloudsearch/pc", params={"s": f"{pista} {principal}", "type": 1, "limit": 10},
+                     headers=_CAB_NETEASE, timeout=6)
+    r.raise_for_status()
+    ids = _ids_netease(((r.json().get("result") or {}).get("songs")) or [], pista, principal, duracion)
+    for id_ in ids[:3]:
+        d = requests.get(f"{NETEASE}/api/song/lyric/v1", params={"id": id_, "lv": -1, "tv": -1, "rv": -1, "yv": -1},
+                         headers=_CAB_NETEASE, timeout=6)
+        d.raise_for_status()
+        yrc = ((d.json().get("yrc") or {}).get("lyric")) or ""
+        lrc = yrc_a_lrc(yrc) if yrc else ""
+        if lrc.count("\n") >= 3:
+            return lrc
+    return ""
 
 
 def duracion_de(ruta: Path) -> float | None:
