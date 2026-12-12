@@ -352,7 +352,8 @@
 </div>
 
 <style>
-  .caja { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  /* overflow-y: clip (no hidden) para que lo de los lados quede visible: la letra se sale un poco (ver .letra) */
+  .caja { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow-x: visible; overflow-y: clip; }
   .barra-letra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 2px 0 8px; }
   .idioma { font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; font-weight: 700; color: rgba(255, 255, 255, 0.6); margin-right: auto; }
   .interruptor {
@@ -371,7 +372,9 @@
 
   .marco { position: relative; flex: 1; min-height: 0; display: flex; }
   .letra {
-    flex: 1; min-height: 0; overflow-y: auto; padding: 0 4px; scrollbar-width: none; position: relative;
+    /* El brillo de la sílaba y la palabra (drop-shadow) se sale de las letras: con 4 px a los lados, la caja (que recorta por
+       el scroll) lo cortaba de golpe y al empezar cada verso se veía una línea vertical. Se le da espacio y el texto se queda en su lugar */
+    flex: 1; min-height: 0; overflow-y: auto; margin: 0 -18px; padding: 0 22px; scrollbar-width: none; position: relative;
     /* Las líneas se desvanecen en las orillas en vez de cortarse; abajo antes y más fuerte: si no, se encimaban con el título */
     mask-image: linear-gradient(transparent, #000 12%, #000 58%, rgba(0, 0, 0, 0.35) 78%, transparent 94%);
     /* Colores de la letra (Better Lyrics: lo no cantado al 30 %) */

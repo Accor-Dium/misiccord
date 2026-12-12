@@ -12,7 +12,7 @@ documentada abajo; si algo no está documentado, pregunta antes de "arreglarlo".
 
 ---
 
-## Estado del proyecto (al 11 de diciembre de 2026 · versión publicada: **4.6.2**)
+## Estado del proyecto (al 12 de diciembre de 2026 · versión publicada: **4.6.3**)
 
 Resumen para que no tengas que leer todo el código. Actualiza esta sección cuando publiques una versión.
 
@@ -95,6 +95,7 @@ medianos, el **menor**; detalles pequeños, el **parche**. Hasta 1.0.10 todo sub
 | 4.6.0 | Letra estilo Better Lyrics (como ytm-rs): palabras que se encienden con brillo, barrido letra por letra si la letra trae tiempo por palabra (LRC mejorado), línea que crece, desplazamiento escalonado, nota en las pausas instrumentales y "Volver a la letra". Acabado de cristal en toda la app (Ajustes → Apariencia, prendido). |
 | 4.6.1 | La letra se ilumina letra por letra al ritmo de sus sílabas (calculadas si la letra solo trae tiempo por línea) y la sílaba que se canta se levanta y brilla. |
 | 4.6.2 | Letras con el tiempo real de cada palabra de NetEase (como ytm-rs) cuando lo tiene: se piden después de mostrar la de LRCLIB y la cambian; si no, sigue el cálculo por sílabas. |
+| 4.6.3 | Ya no sale una línea vertical al inicio de cada verso de la letra (el brillo de la sílaba se cortaba en la orilla de la caja). |
 
 ### Qué está probado y dónde
 - **En dispositivos reales** (lo probó quien administra el proyecto): app de Windows, Android en varios teléfonos (Samsung S25 Ultra, Pixel 7 Pro…),
@@ -327,7 +328,9 @@ Todo el trabajo real vive en Python: python/wavedrop/  (el mismo código en las 
 - **Formato de las descargas** (ajuste `formato`, solo PC: en Android no hay ffmpeg y siempre es el original): antes no había selector y todo se guardaba en MP3 192
   (recomprimir el AAC/Opus de YouTube solo pierde). Ahora el predeterminado es `FORMATO_ORIGINAL` (M4A sin recomprimir: mismo códec, ffmpeg solo lo copia) y hay
   selector en Ajustes → Descargas. `formato_elegido` dice si alguien lo escogió; si no, `_ajustes` ignora el 2 guardado de antes.
-- **Letra (`Letra.svelte`)**: el espacio arriba y abajo de la letra son divs medidos en px con el alto real de la caja. Con `padding` en vh la caja
+- **Letra (`Letra.svelte`)**: `.letra` lleva `margin: 0 -18px; padding: 0 22px` (y `.caja` `overflow-y: clip`, no `hidden`) para que el brillo
+  (`drop-shadow`) de la sílaba no se corte en la orilla: con 4 px se veía una línea vertical al empezar cada verso. El texto queda donde estaba.
+  El espacio arriba y abajo de la letra son divs medidos en px con el alto real de la caja. Con `padding` en vh la caja
   crecía más que su lugar y en el cel tapaba la barra para adelantar (tocabas una línea en vez de la barra). Y `scrollTo` en la caja, no `scrollIntoView`
   (ese movía al reproductor entero).
 - **Columnas de la cuadrícula** (`misiccord_columnas`): con el cel acostado se guardan aparte (`canciones:h`), así no hay que cambiarlas al girarlo.
